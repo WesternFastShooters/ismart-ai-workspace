@@ -1,0 +1,115 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id              String        @id
+  name            String
+  title           String
+  ownedProjects   Project[]
+  assignedBugs    Bug[]
+  requirements    Requirement[]
+  assignedTasks   Task[]
+  ownedMilestones Milestone[]
+}
+
+model Project {
+  id             String        @id
+  orgName        String
+  name           String
+  ownerId        String
+  startDate      String
+  endDate        String
+  status         String
+  relatedRevenue Boolean
+  owner          User          @relation(fields: [ownerId], references: [id])
+  bugs           Bug[]
+  requirements   Requirement[]
+  tasks          Task[]
+  milestones     Milestone[]
+}
+
+model Bug {
+  id         String  @id
+  title      String
+  severity   String
+  status     String
+  assigneeId String
+  projectId  String
+  createdAt  String
+  dueDate    String
+  assignee   User    @relation(fields: [assigneeId], references: [id])
+  project    Project @relation(fields: [projectId], references: [id])
+}
+
+model Requirement {
+  id        String         @id
+  title     String
+  priority  String
+  status    String
+  ownerId   String
+  projectId String
+  startDate String
+  endDate   String
+  progress  Int
+  parentId  String?
+  owner     User           @relation(fields: [ownerId], references: [id])
+  project   Project        @relation(fields: [projectId], references: [id])
+  parent    Requirement?   @relation("RequirementTree", fields: [parentId], references: [id])
+  children  Requirement[]  @relation("RequirementTree")
+}
+
+model Task {
+  id         String   @id
+  title      String
+  status     String
+  priority   String
+  assigneeId String
+  projectId  String
+  startDate  String
+  dueDate    String
+  progress   Int
+  parentId   String?
+  assignee   User     @relation(fields: [assigneeId], references: [id])
+  project    Project  @relation(fields: [projectId], references: [id])
+  parent     Task?    @relation("TaskTree", fields: [parentId], references: [id])
+  children   Task[]   @relation("TaskTree")
+}
+
+model Milestone {
+  id          String   @id
+  title       String
+  description String
+  status      String
+  ownerId     String
+  projectId   String
+  dueDate     String
+  progress    Int
+  order       Int
+  owner       User     @relation(fields: [ownerId], references: [id])
+  project     Project  @relation(fields: [projectId], references: [id])
+}
+
+model RevenueSnapshot {
+  id                    String @id
+  orgName               String
+  month                 String
+  revenue               Int
+  target                Int
+  yoy                   Float
+  relatedProjectIdsJson String
+}
+
+model KnowledgeDoc {
+  id       String @id
+  title    String
+  category String
+  content  String
+  tagsJson String
+  source   String
+}

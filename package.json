@@ -1,0 +1,22 @@
+{
+  "name": "ismart-ai-workspace-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n web,api -c blue,green \"npm run dev --workspace @ismart/web\" \"npm run dev --workspace @ismart/api\"",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "npm run test:e2e --workspace @ismart/web",
+    "db:generate": "npm run db:generate --workspace @ismart/api",
+    "db:migrate": "npm run db:migrate --workspace @ismart/api",
+    "db:seed": "npm run db:seed --workspace @ismart/api"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

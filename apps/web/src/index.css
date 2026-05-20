@@ -1,0 +1,85 @@
+:root {
+  color: #17212f;
+  background:
+    radial-gradient(circle at top left, rgba(218, 234, 255, 0.95), transparent 32%),
+    linear-gradient(180deg, #f6f9fc 0%, #eef3f9 100%);
+  font-family:
+    'SF Pro Display',
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  min-width: 1280px;
+  height: 100vh;
+  margin: 0;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+}
+
+#root {
+  overflow: hidden;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+.ismart-chat-sender .ant-sender-content {
+  min-height: 72px;
+  display: flex;
+  align-items: center;
+  position: relative;
+  padding: 10px 14px 10px 18px;
+}
+
+.ismart-chat-sender .ant-sender-input {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding-right: 64px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.ismart-chat-sender .ant-sender-actions-list,
+.ismart-chat-sender .ant-sender-actions-list-presets {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ismart-chat-sender .ant-sender-actions-list {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  transform: translateY(-50%);
+  margin: 0;
+  height: 40px;
+}
+
+.ismart-chat-sender .ant-sender-actions-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
