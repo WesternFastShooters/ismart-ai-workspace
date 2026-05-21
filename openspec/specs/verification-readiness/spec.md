@@ -1,7 +1,8 @@
 # verification-readiness Specification
 
 ## Purpose
-TBD - created by archiving change build-ismart-ai-workspace-demo. Update Purpose after archive.
+Define the minimum verification layers, integration bridges, and full-stack journey coverage required for this chat-first PMO workspace system.
+
 ## Requirements
 ### Requirement: The system SHALL define verification layers by responsibility
 The project SHALL define required verification at the `logic-unit`, `component-unit`, `integration`, and `journey` layers so downstream agents know which behavior belongs to which test layer.
@@ -46,3 +47,44 @@ Each verification artifact SHALL be traceable to a bounded behavior or journey s
 - **WHEN** a downstream agent adds a unit, component, integration, or journey test
 - **THEN** the test can be mapped back to a defined behavior, requirement, or mandatory flow in the spec set
 
+### Requirement: Verification layers SHALL reflect monorepo boundaries
+The project SHALL define required coverage across frontend runtime contracts, generated API contracts, Go units, Go integration tests, frontend integration, and end-to-end journeys so downstream implementation does not test the stack as if it were still a frontend-only app.
+
+#### Scenario: Go service logic is not deferred to browser tests
+- **WHEN** filter parsing, write shaping, or provider error normalization is implemented in Go services
+- **THEN** those behaviors are covered with Go unit tests rather than only through broad end-to-end coverage
+
+### Requirement: Backend integration coverage SHALL run against the Go router and seeded SQLite
+The project SHALL verify backend routes and service wiring through API integration tests that execute against the Go router, seeded SQLite data, and `httptest`-style request flows.
+
+#### Scenario: Requirement endpoint integration uses Go router and seeded persistence
+- **WHEN** the backend integration suite verifies requirement list or gantt endpoints
+- **THEN** the test exercises Go route handling against seeded SQLite-backed data instead of mocking away persistence entirely
+
+### Requirement: Contract verification SHALL guard OpenAPI and generated frontend artifacts
+The project SHALL verify that the backend-owned OpenAPI document remains valid and that generated frontend contracts remain synchronized with the Go API semantics.
+
+#### Scenario: Generated TypeScript artifacts drift from the Go contract
+- **WHEN** a backend endpoint shape changes without regenerating or reconciling the frontend contracts
+- **THEN** the contract verification layer fails before the drift reaches runtime
+
+### Requirement: Frontend integration coverage SHALL exercise API adapters and orchestration bridges
+The project SHALL verify the bridge from frontend orchestration to backend API clients and render-contract application without reintroducing browser-owned business repositories as the primary test harness.
+
+#### Scenario: Approved write bridge is covered through API adapters
+- **WHEN** the approved bug creation flow is tested at the integration layer
+- **THEN** the project covers orchestrator -> API client -> backend response handling -> workspace patch reduction
+
+### Requirement: Journey coverage SHALL include real local web-to-Go-api flows
+Once the monorepo stack is runnable from the repository root, the mandatory end-to-end journeys SHALL execute against the local web app and local Go API with seeded demo data.
+
+#### Scenario: Full-stack journey boots the local monorepo stack with Go backend
+- **WHEN** the journey suite runs for greeting, bug query, requirement workspace, revenue follow-up, or approved create-bug flows
+- **THEN** it starts from the root monorepo workflow and exercises the real web-to-Go-api path instead of a frontend-only mock runtime or the removed Fastify backend
+
+### Requirement: Synthetic corpus generation SHALL have deterministic verification coverage
+The project SHALL verify the synthetic knowledge corpus pipeline for total count, required format coverage, deterministic manifest generation, and ingestable metadata outputs.
+
+#### Scenario: Corpus verification rejects incomplete or drifting output
+- **WHEN** the corpus generation workflow runs in CI or local verification
+- **THEN** the verification layer fails if the total generated documents drop below the required count, any required format is missing, or the emitted manifest and summary metadata drift from the generated files

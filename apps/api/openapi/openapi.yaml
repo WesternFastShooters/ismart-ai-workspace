@@ -1,0 +1,601 @@
+openapi: 3.1.0
+info:
+  title: iSmart AI Workspace API
+  version: 0.1.0
+  description: Canonical backend contract for the ismart AI workspace demo.
+servers:
+  - url: http://127.0.0.1:3001
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      responses:
+        '200':
+          description: API runtime health
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, runtime]
+                properties:
+                  ok:
+                    type: boolean
+                  runtime:
+                    type: string
+  /api/ai/status:
+    get:
+      operationId: getAiStatus
+      responses:
+        '200':
+          description: AI provider status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiStatus'
+  /api/ai/chat:
+    post:
+      operationId: postAiChat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiChatRequest'
+      responses:
+        '200':
+          description: Chat response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiChatResponse'
+  /api/bugs:
+    get:
+      operationId: queryBugs
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Bug query response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugQueryResponse'
+    post:
+      operationId: createBug
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBugRequest'
+      responses:
+        '200':
+          description: Created bug response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateBugResponse'
+  /api/projects/dashboard:
+    get:
+      operationId: getProjectDashboard
+      responses:
+        '200':
+          description: Project dashboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectDashboardResponse'
+  /api/tasks:
+    get:
+      operationId: listTasks
+      responses:
+        '200':
+          description: Task list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TaskListItem'
+  /api/milestones:
+    get:
+      operationId: listMilestones
+      responses:
+        '200':
+          description: Milestone list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MilestoneListItem'
+  /api/requirements:
+    get:
+      operationId: getRequirementPool
+      responses:
+        '200':
+          description: Requirement pool
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequirementPoolTableResponse'
+  /api/requirements/views/gantt:
+    get:
+      operationId: getRequirementGantt
+      responses:
+        '200':
+          description: Requirement gantt view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GanttItemsResponse'
+  /api/requirements/views/tree:
+    get:
+      operationId: getRequirementTree
+      responses:
+        '200':
+          description: Requirement tree view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TreeItemsResponse'
+  /api/requirements/views/chart:
+    get:
+      operationId: getRequirementChart
+      responses:
+        '200':
+          description: Requirement chart view
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChartItemsResponse'
+  /api/revenue/summary:
+    get:
+      operationId: getRevenueSummary
+      parameters:
+        - in: query
+          name: orgName
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Revenue summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevenueSummaryResponse'
+  /api/revenue/related-projects:
+    get:
+      operationId: getRelatedProjects
+      parameters:
+        - in: query
+          name: orgName
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Related projects
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RelatedProjectRow'
+  /api/knowledge/search:
+    get:
+      operationId: searchKnowledge
+      parameters:
+        - in: query
+          name: query
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: conversationId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Knowledge search response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KnowledgeSearchResponse'
+components:
+  schemas:
+    AiStatus:
+      type: object
+      required: [isEnabled, mode, model]
+      properties:
+        isEnabled:
+          type: boolean
+        mode:
+          type: string
+        model:
+          type: string
+    AiChatMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [system, user, assistant]
+        content:
+          type: string
+    AiChatRequest:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiChatMessage'
+        temperature:
+          type: number
+    AiChatResponse:
+      type: object
+      required: [content, mode, model, isEnabled]
+      properties:
+        content:
+          type: string
+          nullable: true
+        mode:
+          type: string
+        model:
+          type: string
+        isEnabled:
+          type: boolean
+    BugTableItem:
+      type: object
+      required: [id, title, severity, assigneeName, createdAt, status]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        severity:
+          type: string
+        assigneeName:
+          type: string
+        createdAt:
+          type: string
+        status:
+          type: string
+    BugQueryResponse:
+      type: object
+      required: [rangeLabel, items, total, highCount, openCount]
+      properties:
+        rangeLabel:
+          type: string
+        total:
+          type: integer
+        highCount:
+          type: integer
+        openCount:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BugTableItem'
+    BugEntity:
+      type: object
+      required: [id, title, severity, status, assigneeId, projectId, createdAt, dueDate]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        severity:
+          type: string
+        status:
+          type: string
+        assigneeId:
+          type: string
+        projectId:
+          type: string
+        createdAt:
+          type: string
+        dueDate:
+          type: string
+    CreateBugRequest:
+      type: object
+      required: [title, severity, assigneeName]
+      properties:
+        title:
+          type: string
+        severity:
+          type: string
+        assigneeName:
+          type: string
+    CreateBugResponse:
+      type: object
+      required: [bug, item]
+      properties:
+        bug:
+          $ref: '#/components/schemas/BugEntity'
+        item:
+          $ref: '#/components/schemas/BugTableItem'
+    RequirementListItem:
+      type: object
+      required: [id, title, priority, ownerName, projectName, startDate, endDate, status, progress]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        priority:
+          type: string
+        ownerName:
+          type: string
+        projectName:
+          type: string
+        startDate:
+          type: string
+        endDate:
+          type: string
+        status:
+          type: string
+        progress:
+          type: integer
+        parentId:
+          type: string
+    GanttTaskItem:
+      $ref: '#/components/schemas/RequirementListItem'
+    TreeTableItem:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/RequirementListItem'
+        - type: object
+          properties:
+            children:
+              type: array
+              items:
+                $ref: '#/components/schemas/TreeTableItem'
+    AnalyticChartDatum:
+      type: object
+      required: [label, value]
+      properties:
+        label:
+          type: string
+        value:
+          type: integer
+        category:
+          type: string
+    RequirementPoolTableResponse:
+      type: object
+      required: [items, kanbanItems]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequirementListItem'
+        kanbanItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequirementListItem'
+    GanttItemsResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/GanttTaskItem'
+    TreeItemsResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TreeTableItem'
+    ChartItemsResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalyticChartDatum'
+    RevenueSummaryResponse:
+      type: object
+      required: [orgName, points, latestRevenue, latestTarget, yoy, relatedProjectIds]
+      properties:
+        orgName:
+          type: string
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/RevenuePoint'
+        latestRevenue:
+          type: integer
+        latestTarget:
+          type: integer
+        yoy:
+          type: number
+        relatedProjectIds:
+          type: array
+          items:
+            type: string
+    RevenuePoint:
+      type: object
+      required: [month, revenue, target]
+      properties:
+        month:
+          type: string
+        revenue:
+          type: integer
+        target:
+          type: integer
+    RelatedProjectRow:
+      type: object
+      required: [id, ownerName, projectName, projectTime, status]
+      properties:
+        id:
+          type: string
+        ownerName:
+          type: string
+        projectName:
+          type: string
+        projectTime:
+          type: string
+        status:
+          type: string
+    KnowledgeSearchResponse:
+      type: object
+      required: [summary, citations]
+      properties:
+        summary:
+          type: string
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Citation'
+        retrievalHit:
+          anyOf:
+            - $ref: '#/components/schemas/RetrievalHit'
+            - type: 'null'
+    Citation:
+      type: object
+      required: [id, title, snippet, source]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        snippet:
+          type: string
+        source:
+          type: string
+    RetrievalHit:
+      type: object
+      required: [id, conversationId, query, matchedDocumentIds, createdAt]
+      properties:
+        id:
+          type: string
+        conversationId:
+          type: string
+        query:
+          type: string
+        matchedDocumentIds:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+    TaskListItem:
+      type: object
+      required: [id, title, status, priority, assigneeName, projectName, startDate, dueDate, progress]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        status:
+          type: string
+        priority:
+          type: string
+        assigneeName:
+          type: string
+        projectName:
+          type: string
+        startDate:
+          type: string
+        dueDate:
+          type: string
+        progress:
+          type: integer
+        parentId:
+          type: string
+    MilestoneListItem:
+      type: object
+      required: [id, title, description, status, ownerName, projectName, dueDate, progress, order]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+        ownerName:
+          type: string
+        projectName:
+          type: string
+        dueDate:
+          type: string
+        progress:
+          type: integer
+        order:
+          type: integer
+    ProjectDashboardResponse:
+      type: object
+      required: [summaryCards, projectCards]
+      properties:
+        summaryCards:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetricCardItem'
+        projectCards:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectDashboardCard'
+    MetricCardItem:
+      type: object
+      required: [key, label, value]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        value:
+          type: string
+        trend:
+          type: string
+    ProjectDashboardCard:
+      type: object
+      required: [id, orgName, projectName, ownerName, timeRange, status, bugCount, requirementCount, taskCount, openTaskCount, milestoneCount, riskMilestoneCount]
+      properties:
+        id:
+          type: string
+        orgName:
+          type: string
+        projectName:
+          type: string
+        ownerName:
+          type: string
+        timeRange:
+          type: string
+        status:
+          type: string
+        bugCount:
+          type: integer
+        requirementCount:
+          type: integer
+        taskCount:
+          type: integer
+        openTaskCount:
+          type: integer
+        milestoneCount:
+          type: integer
+        riskMilestoneCount:
+          type: integer

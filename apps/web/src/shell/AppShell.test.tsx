@@ -16,12 +16,6 @@ const clearDb = async () => {
   await db.transaction(
     'rw',
     [
-      db.users,
-      db.projects,
-      db.bugs,
-      db.requirements,
-      db.revenueSnapshots,
-      db.knowledgeDocs,
       db.conversations,
       db.messages,
       db.workspaces,
@@ -33,12 +27,6 @@ const clearDb = async () => {
       db.personalWorkbenches,
     ],
     async () => {
-      await db.users.clear()
-      await db.projects.clear()
-      await db.bugs.clear()
-      await db.requirements.clear()
-      await db.revenueSnapshots.clear()
-      await db.knowledgeDocs.clear()
       await db.conversations.clear()
       await db.messages.clear()
       await db.workspaces.clear()

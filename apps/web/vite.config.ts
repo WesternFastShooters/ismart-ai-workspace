@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     environment: 'happy-dom',
     globals: true,
+    globalSetup: './src/test/globalSetup.ts',
     setupFiles: './src/test/setup.ts',
     testTimeout: 60000,
     fileParallelism: false,

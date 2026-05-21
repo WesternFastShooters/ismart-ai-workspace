@@ -1,17 +1,24 @@
 import type {
   BugQueryResponse,
+  ChartItemsResponse,
   CreateBugRequest,
   CreateBugResponse,
-  MilestoneListItem,
+  GanttItemsResponse,
   KnowledgeSearchResponse,
   LlmChatMessage,
   LlmChatResponse,
+  MilestoneListItem,
+  MilestoneListResponse,
   ProjectDashboardResponse,
   RelatedProjectRow,
-  RequirementPoolResponse,
+  RelatedProjectsResponse,
+  RequirementPoolTableResponse,
   TaskListItem,
+  TaskListResponse,
+  TreeItemsResponse,
   RevenueSummaryResponse,
-} from '@ismart/shared/protocols'
+} from '@ismart/shared/generated'
+import type { RequirementPoolResponse } from '@ismart/shared/protocols'
 import { apiRequest } from './client'
 
 const withQuery = (path: string, query: Record<string, string | undefined>) => {
@@ -35,12 +42,10 @@ export const pmoApi = {
 
   async queryRequirementPool(): Promise<RequirementPoolResponse> {
     const [table, gantt, tree, chart] = await Promise.all([
-      apiRequest<{ items: RequirementPoolResponse['items']; kanbanItems: RequirementPoolResponse['kanbanItems'] }>(
-        '/api/requirements',
-      ),
-      apiRequest<{ items: RequirementPoolResponse['ganttItems'] }>('/api/requirements/views/gantt'),
-      apiRequest<{ items: RequirementPoolResponse['treeItems'] }>('/api/requirements/views/tree'),
-      apiRequest<{ items: RequirementPoolResponse['chartItems'] }>('/api/requirements/views/chart'),
+      apiRequest<RequirementPoolTableResponse>('/api/requirements'),
+      apiRequest<GanttItemsResponse>('/api/requirements/views/gantt'),
+      apiRequest<TreeItemsResponse>('/api/requirements/views/tree'),
+      apiRequest<ChartItemsResponse>('/api/requirements/views/chart'),
     ])
 
     return {
@@ -56,18 +61,17 @@ export const pmoApi = {
     apiRequest<RevenueSummaryResponse>(withQuery('/api/revenue/summary', { orgName })),
 
   relatedProjects: async (orgName: string) =>
-    (await apiRequest<{ items: RelatedProjectRow[] }>(
-      withQuery('/api/revenue/related-projects', { orgName }),
-    )).items,
+    (await apiRequest<RelatedProjectsResponse>(withQuery('/api/revenue/related-projects', { orgName }))).items,
 
   knowledgeSearch: (query: string, conversationId: string) =>
     apiRequest<KnowledgeSearchResponse>(
       withQuery('/api/knowledge/search', { query, conversationId }),
     ),
 
-  queryTasks: () => apiRequest<{ items: TaskListItem[] }>('/api/tasks'),
+  queryTasks: async (): Promise<{ items: TaskListItem[] }> => apiRequest<TaskListResponse>('/api/tasks'),
 
-  queryMilestones: () => apiRequest<{ items: MilestoneListItem[] }>('/api/milestones'),
+  queryMilestones: async (): Promise<{ items: MilestoneListItem[] }> =>
+    apiRequest<MilestoneListResponse>('/api/milestones'),
 
   projectDashboard: () => apiRequest<ProjectDashboardResponse>('/api/projects/dashboard'),
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { message, Flex, Spin } from 'antd'
-import { createConversationSeed, ensureSeedData } from '../db/seed'
+import { createConversationSeed, ensureLocalState } from '../db/seed'
 import { conversationRepository } from '../db/repositories'
 import { runOrchestrator } from '../agent/orchestrator'
 import { useConversationStore } from '../store/conversationStore'
@@ -81,7 +81,7 @@ export const AppShell = ({ routeConversationId, onConversationRouteChange }: App
     bootstrappedRef.current = true
 
     const bootstrap = async () => {
-      await ensureSeedData()
+      await ensureLocalState()
       const conversationList = await conversationRepository.list()
       setConversations(conversationList)
       if (conversationList[0]?.id) {

@@ -4,27 +4,15 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
-    "build": "tsc -p tsconfig.json",
-    "lint": "eslint src --ext .ts",
-    "test": "vitest run --passWithNoTests",
-    "db:generate": "node ../../scripts/run-prisma-cli.mjs generate",
-    "db:migrate": "node ../../scripts/run-prisma-cli.mjs migrate",
-    "db:seed": "tsx prisma/seed.ts"
-  },
-  "dependencies": {
-    "@fastify/cors": "^11.1.0",
-    "@ismart/shared": "0.1.0",
-    "@prisma/client": "^6.9.0",
-    "fastify": "^5.4.0",
-    "zod": "^4.4.3"
-  },
-  "devDependencies": {
-    "@types/node": "^24.12.3",
-    "eslint": "^10.3.0",
-    "prisma": "^6.9.0",
-    "tsx": "^4.20.6",
-    "typescript": "~6.0.2",
-    "vitest": "^4.1.6"
+    "dev": "node ../../scripts/run-api-workflow.mjs dev",
+    "dev:go": "go run ./cmd/server",
+    "build": "node ../../scripts/run-api-workflow.mjs build",
+    "build:go": "mkdir -p .bin && go build -o ./.bin/api-server ./cmd/server",
+    "test": "node ../../scripts/run-api-workflow.mjs test",
+    "test:go": "go test ./...",
+    "db:generate": "node ../../scripts/run-api-db-workflow.mjs generate",
+    "db:migrate": "node ../../scripts/run-api-db-workflow.mjs migrate",
+    "db:seed": "node ../../scripts/run-api-db-workflow.mjs seed",
+    "db:bootstrap": "node ../../scripts/run-api-db-workflow.mjs bootstrap"
   }
 }

@@ -3,8 +3,17 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "scripts": {
+    "contracts:generate": "node ./scripts/generate-api-contracts.mjs",
+    "contracts:check": "node ./scripts/generate-api-contracts.mjs check",
+    "test": "npm run contracts:check"
+  },
   "exports": {
+    "./generated": "./generated/index.ts",
     "./protocols": "./src/protocols.ts",
     "./utils": "./src/utils.ts"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0"
   }
 }

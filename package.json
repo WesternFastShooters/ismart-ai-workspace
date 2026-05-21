@@ -9,14 +9,25 @@
   "scripts": {
     "dev": "concurrently -n web,api -c blue,green \"npm run dev --workspace @ismart/web\" \"npm run dev --workspace @ismart/api\"",
     "build": "npm run build --workspaces --if-present",
+    "contracts:generate": "npm run contracts:generate --workspace @ismart/shared",
+    "contracts:check": "npm run contracts:check --workspace @ismart/shared",
+    "corpus:generate": "node ./scripts/corpus/generate-corpus.mjs",
+    "corpus:verify": "node ./scripts/corpus/verify-corpus.mjs",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "test:e2e": "npm run test:e2e --workspace @ismart/web",
     "db:generate": "npm run db:generate --workspace @ismart/api",
     "db:migrate": "npm run db:migrate --workspace @ismart/api",
-    "db:seed": "npm run db:seed --workspace @ismart/api"
+    "db:seed": "npm run db:seed --workspace @ismart/api",
+    "db:bootstrap": "npm run db:bootstrap --workspace @ismart/api"
   },
   "devDependencies": {
-    "concurrently": "^9.2.1"
+    "@faker-js/faker": "^9.9.0",
+    "concurrently": "^9.2.1",
+    "docx": "^9.6.1",
+    "exceljs": "^4.4.0",
+    "pdfkit": "^0.17.2",
+    "pptxgenjs": "^4.0.1",
+    "sharp": "^0.34.5"
   }
 }

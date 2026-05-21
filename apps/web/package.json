@@ -10,8 +10,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test",
-    "test:e2e:headed": "playwright test --headed"
+    "test:e2e": "node ../../scripts/run-web-e2e.mjs",
+    "test:e2e:headed": "node ../../scripts/run-web-e2e.mjs --headed"
   },
   "dependencies": {
     "@ant-design/charts": "^2.6.7",

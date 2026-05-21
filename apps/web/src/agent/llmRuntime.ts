@@ -1,4 +1,4 @@
-import type { LlmChatMessage } from '@ismart/shared/protocols'
+import type { LlmChatMessage } from '@ismart/shared/generated'
 import { pmoApi } from '../api/pmoApi'
 
 export type AgentMode = 'mock' | 'hybrid' | 'deepseek'

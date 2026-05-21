@@ -1,5 +1,7 @@
 const metaEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env ?? {}
 const API_BASE_URL =
+  metaEnv.UMI_APP_API_BASE_URL ||
+  process.env.UMI_APP_API_BASE_URL ||
   metaEnv.VITE_API_BASE_URL ||
   process.env.VITE_API_BASE_URL ||
   'http://127.0.0.1:3001'

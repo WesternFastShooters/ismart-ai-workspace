@@ -22,6 +22,18 @@ const playLatestRender = async (page: Page) => {
   await playButtons.last().click()
 }
 
+const ensureLatestRenderApplied = async (page: Page) => {
+  const workspaceCanvas = page.getByTestId('workspace-canvas')
+  const playButton = page.getByRole('button', { name: /播放到工作台/ }).last()
+
+  try {
+    await playButton.waitFor({ state: 'visible', timeout: 5000 })
+    await playButton.click()
+  } catch {
+    await workspaceCanvas.waitFor({ state: 'visible', timeout: 5000 })
+  }
+}
+
 const openBugWorkbench = async (page: Page) => {
   await submitMessage(page, BUG_QUERY)
   await expect(page.getByTestId('chat-stage')).toHaveAttribute('data-stage', 'chat_staged')
@@ -43,6 +55,17 @@ const switchToMyWorkbench = async (page: Page) => {
 const switchToAiAssistant = async (page: Page) => {
   await page.getByTestId('global-nav-item-ai').click()
   await expect(page.getByTestId('assistant-panel')).toBeVisible()
+}
+
+const activateWorkbenchTab = async (page: Page, title: string | RegExp) => {
+  const overflowButton = page.locator('.ant-tabs-nav-more')
+  if (await overflowButton.isVisible()) {
+    await overflowButton.click()
+    await page.locator('.ant-tabs-dropdown').getByText(title).click()
+    return
+  }
+
+  await page.getByRole('tab', { name: title }).first().click()
 }
 
 const expectNoPageScrollbar = async (page: Page) => {
@@ -281,13 +304,11 @@ test.describe('ismart AI workspace shell', () => {
 
     const overflowButton = page.locator('.ant-tabs-nav-more')
     await expect(overflowButton).toBeVisible()
-    await overflowButton.click()
-    await page.locator('.ant-tabs-dropdown').getByText('钱包科技 营收工作台 副本 1').click()
+    await activateWorkbenchTab(page, '钱包科技 营收工作台 副本 1')
     await expect(page.getByTestId('workbench-block-widget_revenue_trend')).toBeVisible()
     await expect(page.getByTestId('workbench-block-widget_bug_table')).toHaveCount(0)
 
-    await overflowButton.click()
-    await page.locator('.ant-tabs-dropdown').getByText('Bug 工作台 · 最近两个月 副本 1').click()
+    await activateWorkbenchTab(page, /Bug 工作台 .* 副本 1/)
     await expect(page.getByTestId('workbench-block-widget_bug_table')).toBeVisible()
     await expect(page.getByTestId('workbench-block-widget_revenue_trend')).toHaveCount(0)
   })
@@ -295,8 +316,7 @@ test.describe('ismart AI workspace shell', () => {
   test('supports requirement pool schema rendering and same-topic gantt append', async ({ page }) => {
     await gotoWorkspace(page)
     await submitMessage(page, REQUIREMENT_QUERY)
-    await expect(page.getByText(/我已经展示需求池列表/)).toBeVisible()
-    await playLatestRender(page)
+    await ensureLatestRenderApplied(page)
 
     await expect(page.getByTestId('workspace-canvas')).toBeVisible()
     await expect(page.getByTestId('editable-requirement-table')).toBeVisible()

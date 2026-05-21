@@ -1,0 +1,100 @@
+package router
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/config"
+	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/http/handlers"
+	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/llm"
+	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/service"
+	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/store/sqlite"
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+)
+
+func New(env config.Env) http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(middleware.Logger)
+	r.Use(middleware.Recoverer)
+	r.Use(middleware.Timeout(30 * time.Second))
+	r.Use(cors)
+
+	llmClient := llm.NewClient(env)
+	r.Get("/health", handlers.Health)
+	r.Get("/api/ai/status", handlers.AIStatus(llmClient))
+	r.Post("/api/ai/chat", handlers.AIChat(llmClient))
+
+	db, err := sqlite.Open(env.DBPath)
+	var bugService *service.BugService
+	var requirementService *service.RequirementService
+	var revenueService *service.RevenueService
+	var portfolioService *service.PortfolioService
+	var knowledgeService *service.KnowledgeService
+	if err == nil {
+		bugService = service.NewBugService(sqlite.NewBugRepository(db))
+		requirementService = service.NewRequirementService(sqlite.NewRequirementRepository(db))
+		revenueService = service.NewRevenueService(sqlite.NewRevenueRepository(db))
+		portfolioService = service.NewPortfolioService(sqlite.NewPortfolioRepository(db))
+		knowledgeService = service.NewKnowledgeService(sqlite.NewKnowledgeRepository(db))
+	}
+
+	if bugService != nil {
+		r.Get("/api/bugs", handlers.BugsQuery(bugService))
+		r.Post("/api/bugs", handlers.BugsCreate(bugService))
+	} else {
+		r.Get("/api/bugs", handlers.NotImplemented("bugs.query"))
+		r.Post("/api/bugs", handlers.NotImplemented("bugs.create"))
+	}
+	if portfolioService != nil {
+		r.Get("/api/projects/dashboard", handlers.ProjectDashboard(portfolioService))
+		r.Get("/api/tasks", handlers.Tasks(portfolioService))
+		r.Get("/api/milestones", handlers.Milestones(portfolioService))
+	} else {
+		r.Get("/api/projects/dashboard", handlers.NotImplemented("projects.dashboard"))
+		r.Get("/api/tasks", handlers.NotImplemented("tasks.query"))
+		r.Get("/api/milestones", handlers.NotImplemented("milestones.query"))
+	}
+	if requirementService != nil {
+		r.Get("/api/requirements", handlers.RequirementsTable(requirementService))
+		r.Get("/api/requirements/views/gantt", handlers.RequirementsGantt(requirementService))
+		r.Get("/api/requirements/views/tree", handlers.RequirementsTree(requirementService))
+		r.Get("/api/requirements/views/chart", handlers.RequirementsChart(requirementService))
+	} else {
+		r.Get("/api/requirements", handlers.NotImplemented("requirements.query"))
+		r.Get("/api/requirements/views/gantt", handlers.NotImplemented("requirements.gantt"))
+		r.Get("/api/requirements/views/tree", handlers.NotImplemented("requirements.tree"))
+		r.Get("/api/requirements/views/chart", handlers.NotImplemented("requirements.chart"))
+	}
+	if revenueService != nil {
+		r.Get("/api/revenue/summary", handlers.RevenueSummary(revenueService))
+		r.Get("/api/revenue/related-projects", handlers.RevenueRelatedProjects(revenueService))
+	} else {
+		r.Get("/api/revenue/summary", handlers.NotImplemented("revenue.summary"))
+		r.Get("/api/revenue/related-projects", handlers.NotImplemented("revenue.relatedProjects"))
+	}
+	if knowledgeService != nil {
+		r.Get("/api/knowledge/search", handlers.KnowledgeSearch(knowledgeService))
+	} else {
+		r.Get("/api/knowledge/search", handlers.NotImplemented("knowledge.search"))
+	}
+
+	return r
+}
+
+func cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}

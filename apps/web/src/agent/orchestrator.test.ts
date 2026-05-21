@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { runOrchestrator } from './orchestrator'
-import { ensureSeedData } from '../db/seed'
 
 describe('runOrchestrator', () => {
   it('returns a requirement workspace for requirement pool requests', async () => {
-    await ensureSeedData()
-
     const result = await runOrchestrator('展示需求池', {
       conversationId: 'conversation_default',
       anchors: [],
@@ -18,7 +15,6 @@ describe('runOrchestrator', () => {
   })
 
   it('appends a gantt slice when following up inside an active requirement workspace', async () => {
-    await ensureSeedData()
     const firstTurn = await runOrchestrator('展示需求池', {
       conversationId: 'conversation_default',
       anchors: [],
@@ -43,8 +39,6 @@ describe('runOrchestrator', () => {
   })
 
   it('can open requirement pool directly as a chart workspace', async () => {
-    await ensureSeedData()
-
     const result = await runOrchestrator('给我一个需求池状态分布图表', {
       conversationId: 'conversation_default',
       anchors: [],
@@ -55,7 +49,6 @@ describe('runOrchestrator', () => {
   })
 
   it('can append kanban and tree slices inside the requirement workspace', async () => {
-    await ensureSeedData()
     const firstTurn = await runOrchestrator('展示需求池', {
       conversationId: 'conversation_default',
       anchors: [],
@@ -128,8 +121,6 @@ describe('runOrchestrator', () => {
   })
 
   it('returns retrieval hits for knowledge questions', async () => {
-    await ensureSeedData()
-
     const result = await runOrchestrator('我是一个实习生要转为 PMO 我要做什么', {
       conversationId: 'conversation_default',
       anchors: [],

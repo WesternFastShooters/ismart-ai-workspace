@@ -16,8 +16,10 @@ dist-ssr
 test-results
 *.local
 apps/api/prisma/*.db-journal
+apps/api/.bin
 apps/web/src/.umi
 apps/web/src/.umi-production
+scripts/corpus/output/
 
 # Editor directories and files
 .vscode/*
