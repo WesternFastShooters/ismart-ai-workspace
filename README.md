@@ -163,6 +163,11 @@ npm run test:e2e
 
 - [openspec/changes/replace-node-backend-with-go-sqlite](/Users/mingrui/Project/AI%20workspace/openspec/changes/replace-node-backend-with-go-sqlite)
 
+面向 agent 的代码导航入口：
+
+- [openspec/README.md](/Users/mingrui/Project/AI%20workspace/openspec/README.md)
+- [openspec/wiki/README.md](/Users/mingrui/Project/AI%20workspace/openspec/wiki/README.md)
+
 这个变更定义了：
 
 - Go API 替换 Node/Fastify/Prisma
