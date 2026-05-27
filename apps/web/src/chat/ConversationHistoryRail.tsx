@@ -125,21 +125,7 @@ export const ConversationHistoryRail = ({
           </Flex>
         ) : (
           <Flex justify="space-between" align="center" gap={12} style={{ marginBottom: 18 }}>
-            <Flex align="center" gap={10}>
-              <div
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 12,
-                  background: 'linear-gradient(135deg, #0f6cbd 0%, #4f9df0 100%)',
-                  color: '#fff',
-                  display: 'grid',
-                  placeItems: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <MessageOutlined />
-              </div>
+            <Flex align="center">
               <Typography.Title level={4} style={{ margin: 0 }}>
                 AI助手
               </Typography.Title>

@@ -3,6 +3,7 @@ import {
   CodeSandboxOutlined,
 } from '@ant-design/icons'
 import { Button, Flex, Typography } from 'antd'
+import ismartLogo from '../assets/ismart logo.png'
 import type { AppSurface } from '../shared/protocols'
 
 const navItems = [
@@ -24,27 +25,15 @@ export const GlobalNavigation = ({
       height: '100vh',
       width: 176,
       padding: '18px 14px',
-      background: 'rgba(255,255,255,0.92)',
+      background: '#FAFAFA',
       borderRight: '1px solid rgba(15, 108, 189, 0.08)',
       backdropFilter: 'blur(18px)',
     }}
     data-testid="global-nav"
   >
-    <Flex vertical gap={16}>
+    <Flex vertical>
       <Flex align="center" gap={10} style={{ padding: '4px 8px 18px' }}>
-        <div
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 8,
-            display: 'grid',
-            placeItems: 'center',
-            color: '#fff',
-            background: 'linear-gradient(135deg, #1677ff 0%, #56a6ff 100%)',
-          }}
-        >
-          <CodeSandboxOutlined />
-        </div>
+        <img src={ismartLogo} alt="iSmart logo" style={{ width: 28, height: 28, display: 'block' }} />
         <Typography.Title level={3} style={{ margin: 0, fontSize: 20, color: '#1677ff' }}>
           iSmart
         </Typography.Title>
