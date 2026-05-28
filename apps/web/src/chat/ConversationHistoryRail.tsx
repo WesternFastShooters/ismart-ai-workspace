@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button, Dropdown, Flex, Input, Modal, Typography } from 'antd'
 import type { MenuProps } from 'antd'
 import {
@@ -33,26 +33,19 @@ export const ConversationHistoryRail = ({
   onRenameConversation,
   onDeleteConversation,
 }: ConversationHistoryRailProps) => {
-  const [renameTarget, setRenameTarget] = useState<ConversationEntity>()
-  const [renameValue, setRenameValue] = useState('')
+  const [renameState, setRenameState] = useState<{
+    target?: ConversationEntity
+    value: string
+  }>({ value: '' })
   const [hoveredConversationId, setHoveredConversationId] = useState<string>()
   const [menuOpenConversationId, setMenuOpenConversationId] = useState<string>()
-
-  useEffect(() => {
-    if (!renameTarget) {
-      setRenameValue('')
-      return
-    }
-
-    setRenameValue(renameTarget.title)
-  }, [renameTarget])
 
   const buildMenuItems = (conversation: ConversationEntity): MenuProps['items'] => [
     {
       key: 'rename',
       label: '重命名',
       icon: <EditOutlined />,
-      onClick: () => setRenameTarget(conversation),
+      onClick: () => setRenameState({ target: conversation, value: conversation.title }),
     },
     {
       key: 'delete',
@@ -64,17 +57,17 @@ export const ConversationHistoryRail = ({
   ]
 
   const submitRename = () => {
-    if (!renameTarget) {
+    if (!renameState.target) {
       return
     }
 
-    const nextTitle = renameValue.trim()
+    const nextTitle = renameState.value.trim()
     if (!nextTitle) {
       return
     }
 
-    onRenameConversation(renameTarget.id, nextTitle)
-    setRenameTarget(undefined)
+    onRenameConversation(renameState.target.id, nextTitle)
+    setRenameState({ value: '' })
   }
 
   return (
@@ -242,18 +235,20 @@ export const ConversationHistoryRail = ({
       </Flex>
 
       <Modal
-        open={Boolean(renameTarget)}
+        open={Boolean(renameState.target)}
         title="重命名会话"
         okText="保存"
         cancelText="取消"
-        onCancel={() => setRenameTarget(undefined)}
+        onCancel={() => setRenameState({ value: '' })}
         onOk={submitRename}
       >
         <Input
           autoFocus
-          value={renameValue}
+          value={renameState.value}
           maxLength={50}
-          onChange={(event) => setRenameValue(event.target.value)}
+          onChange={(event) =>
+            setRenameState((current) => ({ ...current, value: event.target.value }))
+          }
           onPressEnter={submitRename}
           placeholder="输入会话名称"
           data-testid="rename-conversation-input"

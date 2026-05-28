@@ -1,12 +1,11 @@
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Flex, Typography } from 'antd'
-import type { WidgetId, WidgetSchema } from '../shared/protocols'
+import type { BlockAction, WidgetId, WidgetSchema } from '../shared/protocols'
 import { WidgetRenderer } from './WidgetRenderer'
 import { WorkbenchBlockShell } from './WorkbenchBlockShell'
 import {
   clampGridRowSpan,
   clampGridSpan,
-  computeEmptyGridDropZones,
   computeEmptyGridDropZonesFromPlacements,
   computeGridPlacements,
   getOrderedWidgetEntries,
@@ -25,11 +24,11 @@ interface WorkspacePaneProps {
   onConfigureWidget: (widgetId?: WidgetId) => void
   onDuplicateWidget: (widgetId: WidgetId) => void
   onDeleteWidget: (widgetId: WidgetId) => void
-  onMoveWidget: (widgetId: WidgetId, direction: 'up' | 'down') => void
   onMoveWidgetToIndex: (widgetId: WidgetId, targetIndex: number) => void
   onSpanChange: (widgetId: WidgetId, span: number) => void
   onRowSpanChange: (widgetId: WidgetId, rowSpan: number) => void
   onWidgetChange: (widgetId: WidgetId, nextWidget: WidgetSchema) => void
+  onBlockAction?: (action: BlockAction) => void
 }
 
 export const WorkspacePane = ({
@@ -40,11 +39,11 @@ export const WorkspacePane = ({
   onConfigureWidget,
   onDuplicateWidget,
   onDeleteWidget,
-  onMoveWidget,
   onMoveWidgetToIndex,
   onSpanChange,
   onRowSpanChange,
   onWidgetChange,
+  onBlockAction,
 }: WorkspacePaneProps) => {
   const widgets = useMemo(() => getOrderedWidgetEntries(workspace), [workspace])
   const placements = useMemo(() => computeGridPlacements(widgets), [widgets])
@@ -92,7 +91,7 @@ export const WorkspacePane = ({
     }
 
     return emptyDropZones.reduce((maxRow, zone) => Math.max(maxRow, zone.rowStart + zone.rowSpan - 1), 0)
-  }, [draggingEntry, emptyDropZones])
+  }, [authoringEnabled, draggingEntry, emptyDropZones])
   const stationaryRowCount = useMemo(
     () =>
       stationaryPlacements.reduce(
@@ -106,8 +105,20 @@ export const WorkspacePane = ({
     draggingEntry && dragGridRowCount > 0
       ? dragGridRowCount * WORKSPACE_GRID_AUTO_ROW + (dragGridRowCount - 1) * WORKSPACE_GRID_GAP
       : undefined
-  widgetsRef.current = widgets
-  emptyDropZonesRef.current = emptyDropZones
+
+  useEffect(() => {
+    widgetsRef.current = widgets
+    emptyDropZonesRef.current = emptyDropZones
+  }, [emptyDropZones, widgets])
+
+  const setDocumentUserSelect = (value?: string) => {
+    if (value) {
+      document.body.style.setProperty('user-select', value)
+      return
+    }
+
+    document.body.style.removeProperty('user-select')
+  }
 
   const getDropZoneStyle = (columnStart: number, columnSpan: number, rowStart: number, rowSpan: number) => ({
     left: `calc(((100% - ${WORKSPACE_GRID_GAP * (WORKSPACE_GRID_COLUMNS - 1)}px) / ${WORKSPACE_GRID_COLUMNS}) * ${
@@ -196,7 +207,7 @@ export const WorkspacePane = ({
     hoveredEmptyZoneIdRef.current = undefined
     setDropIndicator({})
     setHoveredEmptyZoneId(undefined)
-    document.body.style.userSelect = ''
+    setDocumentUserSelect()
   }
 
   const updateDropIndicator = (next: typeof dropIndicator) => {
@@ -284,7 +295,7 @@ export const WorkspacePane = ({
     setDraggingWidgetId(widgetId)
     updateDropIndicator({})
     updateHoveredEmptyZoneId(undefined)
-    document.body.style.userSelect = 'none'
+    setDocumentUserSelect('none')
 
     const handleMove = (moveEvent: PointerEvent) => {
       const emptyZone = getZoneAtPoint(moveEvent.clientX, moveEvent.clientY)
@@ -315,14 +326,14 @@ export const WorkspacePane = ({
           : undefined
       if (activeEmptyZone) {
         handleDropToEmptyZone(activeEmptyZone, widgetId)
-        document.body.style.userSelect = ''
+        setDocumentUserSelect()
         return
       }
 
       const emptyZone = getZoneAtPoint(upEvent.clientX, upEvent.clientY)
       if (emptyZone) {
         handleDropToEmptyZone(emptyZone, widgetId)
-        document.body.style.userSelect = ''
+        setDocumentUserSelect()
         return
       }
 
@@ -332,14 +343,14 @@ export const WorkspacePane = ({
           dropIndicatorRef.current.placement,
           widgetId,
         )
-        document.body.style.userSelect = ''
+        setDocumentUserSelect()
         return
       }
 
       const itemTarget = getItemTargetAtPoint(upEvent.clientX, upEvent.clientY, widgetId)
       if (itemTarget) {
         handleDropToTarget(itemTarget.widgetId, itemTarget.placement, widgetId)
-        document.body.style.userSelect = ''
+        setDocumentUserSelect()
         return
       }
 
@@ -529,7 +540,9 @@ export const WorkspacePane = ({
                   <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
                     <WidgetRenderer
                       widget={widget}
+                      workspaceId={workspace.id}
                       onWidgetChange={(nextWidget) => onWidgetChange(widget.id, nextWidget)}
+                      onBlockAction={onBlockAction}
                     />
                   </div>
                 </Flex>

@@ -8,16 +8,22 @@ interface EditableOption {
 
 interface EditableColumn<T extends { id: string }> {
   title: string
-  dataIndex: keyof T
+  dataIndex: string
   editor?: 'text' | 'select'
   options?: EditableOption[]
-  render?: (value: T[keyof T], record: T) => ReactNode
+  render?: (value: unknown, record: T) => ReactNode
 }
 
 interface EditableDataTableProps<T extends { id: string }> {
   items: T[]
   columns: EditableColumn<T>[]
   onItemsChange?: (items: T[]) => void
+  onCellCommit?: (params: {
+    record: T
+    dataIndex: string
+    value: string
+  }) => void
+  getValue?: (record: T, dataIndex: string) => unknown
   testId?: string
 }
 
@@ -25,11 +31,21 @@ export const EditableDataTable = <T extends { id: string }>({
   items,
   columns,
   onItemsChange,
+  onCellCommit,
+  getValue,
   testId,
 }: EditableDataTableProps<T>) => {
-  const updateCell = (recordId: string, dataIndex: keyof T, value: string) => {
+  const resolveValue = (record: T, dataIndex: string) =>
+    getValue ? getValue(record, dataIndex) : (record as Record<string, unknown>)[dataIndex]
+
+  const updateCell = (record: T, dataIndex: string, value: string) => {
+    if (onCellCommit) {
+      onCellCommit({ record, dataIndex, value })
+      return
+    }
+
     onItemsChange?.(
-      items.map((item) => (item.id === recordId ? { ...item, [dataIndex]: value } : item)),
+      items.map((item) => (item.id === record.id ? ({ ...item, [dataIndex]: value } as T) : item)),
     )
   }
 
@@ -43,8 +59,9 @@ export const EditableDataTable = <T extends { id: string }>({
       style={{ borderRadius: 16, overflow: 'hidden' }}
       columns={columns.map((column) => ({
         title: column.title,
-        dataIndex: column.dataIndex as string,
-        render: (value: T[keyof T], record: T) => {
+        dataIndex: column.dataIndex,
+        render: (_: unknown, record: T) => {
+          const value = resolveValue(record, column.dataIndex)
           if (column.render) {
             return column.render(value, record)
           }
@@ -57,8 +74,8 @@ export const EditableDataTable = <T extends { id: string }>({
                 options={column.options}
                 variant="borderless"
                 style={{ width: '100%' }}
-                aria-label={`${String(column.dataIndex)}-${record.id}`}
-                onChange={(nextValue) => updateCell(record.id, column.dataIndex, nextValue)}
+                aria-label={`${column.dataIndex}-${record.id}`}
+                onChange={(nextValue) => updateCell(record, column.dataIndex, nextValue)}
               />
             )
           }
@@ -69,8 +86,8 @@ export const EditableDataTable = <T extends { id: string }>({
                 size="small"
                 value={String(value)}
                 variant="borderless"
-                aria-label={`${String(column.dataIndex)}-${record.id}`}
-                onChange={(event) => updateCell(record.id, column.dataIndex, event.target.value)}
+                aria-label={`${column.dataIndex}-${record.id}`}
+                onChange={(event) => updateCell(record, column.dataIndex, event.target.value)}
               />
             )
           }

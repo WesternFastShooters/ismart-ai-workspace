@@ -1,3 +1,20 @@
+import {
+  BOARD_BLOCK_KIND,
+  BOARD_DATA_SHAPE,
+  BOARD_WIDGET_KIND,
+  GRID_BLOCK_KIND,
+  GRID_DATA_SHAPE,
+  GRID_WIDGET_KIND,
+  PRIMARY_DOMAIN,
+  PRIMARY_FIELD_MAPPING,
+  PRIMARY_TEMPLATE,
+  PROTOCOL_GRID_WIDGET_KIND,
+  PROTOCOL_TEMPLATE,
+  TIMELINE_BLOCK_KIND,
+  TIMELINE_DATA_SHAPE,
+  TIMELINE_WIDGET_KIND,
+  TREE_WIDGET_KIND,
+} from '../shared/protocols'
 import type {
   ActivityItem,
   AnalyticChartDatum,
@@ -5,9 +22,11 @@ import type {
   Citation,
   GanttTaskItem,
   MetricCardItem,
-  RequirementListItem,
+  PrimaryListItem,
+  QuerySchema,
   RelatedProjectRow,
   RevenuePoint,
+  SlicePayload,
   TreeTableItem,
   WorkspaceSession,
 } from '../shared/protocols'
@@ -26,6 +45,31 @@ const inlineBlock = (order: number, span = 6, rowSpan = 6) => ({
   span,
   rowSpan,
   order,
+})
+
+const createProtocolWidget = <T extends WorkspaceSession['widgetsByRegion']['main'][number]>(params: {
+  widget: T
+  blockType: string
+  rendererType: string
+  dataShape: string
+  slicePayload?: SlicePayload
+  querySchema?: QuerySchema
+  fieldMapping?: typeof PRIMARY_FIELD_MAPPING
+}) => ({
+  ...params.widget,
+  items: params.slicePayload ? [] : params.widget.items,
+  protocol: params.slicePayload
+    ? {
+        blockType: params.blockType,
+        rendererType: params.rendererType,
+        dataShape: params.dataShape,
+        querySchemaId: params.slicePayload.meta?.querySchemaId,
+        slicePayload: params.slicePayload,
+        capabilities: params.slicePayload.capabilities,
+        fieldMapping: params.fieldMapping,
+      }
+    : undefined,
+  legacy: params.querySchema ? { querySchema: params.querySchema } : undefined,
 })
 
 export const createBugWorkspace = (params: {
@@ -114,10 +158,12 @@ export const createRevenueWorkspace = (params: {
   },
 })
 
-export const createRequirementWorkspace = (params: {
+export const createWorkspace = (params: {
   conversationId: string
   title?: string
-  items: RequirementListItem[]
+  items: PrimaryListItem[]
+  querySchema?: QuerySchema
+  slicePayload?: SlicePayload
   activity?: ActivityItem[]
   chartItems?: AnalyticChartDatum[]
   initialWidget?: 'table' | 'kanban' | 'gantt' | 'tree' | 'chart'
@@ -125,39 +171,76 @@ export const createRequirementWorkspace = (params: {
   const initialWidget = params.initialWidget ?? 'table'
   const baseTitle = params.title ?? '需求池工作台'
 
-  const tableWidget = {
-    id: 'widget_requirement_table',
-    type: 'requirementTable' as const,
-    title: '需求池列表',
-    layout: block(0, 12, 8),
-    items: params.items,
-  }
+  const mainWidget =
+    initialWidget === 'kanban'
+      ? createProtocolWidget({
+          widget: {
+            id: 'widget_primary_board',
+            type: BOARD_WIDGET_KIND,
+            title: '需求池看板',
+            layout: block(0, 12, 9),
+            items: params.items,
+          },
+          blockType: BOARD_BLOCK_KIND,
+          rendererType: 'kanban/v1',
+          dataShape: BOARD_DATA_SHAPE,
+          slicePayload: params.slicePayload,
+          querySchema: params.querySchema,
+          fieldMapping: PRIMARY_FIELD_MAPPING,
+        })
+      : initialWidget === 'gantt'
+        ? createProtocolWidget({
+            widget: {
+              id: 'widget_primary_timeline',
+              type: TIMELINE_WIDGET_KIND,
+              title: '需求池甘特图',
+              layout: block(0, 12, 10),
+              items: params.items.map(toTimelineItem),
+            },
+            blockType: TIMELINE_BLOCK_KIND,
+            rendererType: 'gantt/v1',
+            dataShape: TIMELINE_DATA_SHAPE,
+            slicePayload: params.slicePayload,
+            querySchema: params.querySchema,
+            fieldMapping: PRIMARY_FIELD_MAPPING,
+          })
+        : createProtocolWidget({
+            widget: {
+              id: 'widget_primary_grid',
+              type: GRID_WIDGET_KIND,
+              title: '需求池列表',
+              layout: block(0, 12, 8),
+              items: params.items,
+            },
+            blockType: GRID_BLOCK_KIND,
+            rendererType: 'data-grid/v1',
+            dataShape: GRID_DATA_SHAPE,
+            slicePayload: params.slicePayload,
+            querySchema: params.querySchema,
+            fieldMapping: PRIMARY_FIELD_MAPPING,
+          })
 
   const widgetsByRegion = {
     ...emptyRegions(),
     main:
-      initialWidget === 'kanban'
-        ? [createRequirementKanbanWidget(params.items, 0)]
-        : initialWidget === 'gantt'
-          ? [createRequirementGanttWidget(params.items.map(toGanttTask), 0)]
-          : initialWidget === 'tree'
-            ? [createRequirementTreeWidget(buildRequirementTree(params.items), 0)]
-            : initialWidget === 'chart'
-              ? [createRequirementChartWidget(params.chartItems ?? deriveRequirementStatusChart(params.items), 0)]
-              : [tableWidget],
+      initialWidget === 'tree'
+        ? [createTreeWidget(buildTree(params.items), 0)]
+        : initialWidget === 'chart'
+          ? [createChartWidget(params.chartItems ?? deriveStatusChart(params.items), 0)]
+          : [mainWidget],
     activity:
       params.activity?.length
-        ? [{ id: 'widget_requirement_activity', type: 'activityTimeline' as const, title: '执行轨迹', layout: inlineBlock(1, 6, 6), items: params.activity }]
+        ? [{ id: 'widget_primary_activity', type: 'activityTimeline' as const, title: '执行轨迹', layout: inlineBlock(1, 6, 6), items: params.activity }]
         : [],
   }
 
   return {
     id: makeId('workspace'),
     conversationId: params.conversationId,
-    domain: 'requirement',
-    topicKey: 'requirement.pool.active',
+    domain: PRIMARY_DOMAIN,
+    topicKey: `${PRIMARY_DOMAIN}.pool.active`,
     title: baseTitle,
-    template: 'requirement_workspace',
+    template: PRIMARY_TEMPLATE,
     status: 'active',
     meta: {},
     createdAt: nowIso(),
@@ -165,6 +248,51 @@ export const createRequirementWorkspace = (params: {
     widgetsByRegion,
   }
 }
+
+export const createProtocolDataGridWorkspace = (params: {
+  conversationId: string
+  domain: WorkspaceSession['domain']
+  title: string
+  blockType: string
+  dataShape: string
+  querySchema: QuerySchema
+  slicePayload: SlicePayload
+  activity?: ActivityItem[]
+}): WorkspaceSession => ({
+  id: makeId('workspace'),
+  conversationId: params.conversationId,
+  domain: params.domain,
+  topicKey: `${params.domain}.query.active`,
+  title: params.title,
+  template: PROTOCOL_TEMPLATE,
+  status: 'active',
+  meta: {},
+  createdAt: nowIso(),
+  updatedAt: nowIso(),
+  widgetsByRegion: {
+    ...emptyRegions(),
+    main: [
+      createProtocolWidget({
+        widget: {
+          id: `widget_${params.domain}_grid`,
+          type: PROTOCOL_GRID_WIDGET_KIND,
+          title: params.title,
+          layout: block(0, 12, 8),
+          items: [],
+        },
+        blockType: params.blockType,
+        rendererType: 'data-grid/v1',
+        dataShape: params.dataShape,
+        slicePayload: params.slicePayload,
+        querySchema: params.querySchema,
+      }),
+    ],
+    activity:
+      params.activity?.length
+        ? [{ id: `widget_${params.domain}_activity`, type: 'activityTimeline' as const, title: '执行轨迹', layout: inlineBlock(1, 6, 6), items: params.activity }]
+        : [],
+  },
+})
 
 export const createRelatedProjectsWidget = (items: RelatedProjectRow[]) => ({
   id: 'widget_related_projects',
@@ -174,32 +302,32 @@ export const createRelatedProjectsWidget = (items: RelatedProjectRow[]) => ({
   items,
 })
 
-export const createRequirementKanbanWidget = (items: RequirementListItem[], order = 99) => ({
-  id: `widget_requirement_kanban_${order}`,
-  type: 'requirementKanban' as const,
+export const createBoardWidget = (items: PrimaryListItem[], order = 99) => ({
+  id: `widget_primary_board_${order}`,
+  type: BOARD_WIDGET_KIND,
   title: '需求池看板',
   layout: { role: 'block' as const, span: 12, rowSpan: 9, order },
   items,
 })
 
-export const createRequirementGanttWidget = (items: GanttTaskItem[], order = 99) => ({
-  id: `widget_requirement_gantt_${order}`,
-  type: 'requirementGantt' as const,
+export const createTimelineWidget = (items: GanttTaskItem[], order = 99) => ({
+  id: `widget_primary_timeline_${order}`,
+  type: TIMELINE_WIDGET_KIND,
   title: '需求池甘特图',
   layout: { role: 'block' as const, span: 12, rowSpan: 10, order },
   items,
 })
 
-export const createRequirementTreeWidget = (items: TreeTableItem[], order = 99) => ({
-  id: `widget_requirement_tree_${order}`,
-  type: 'requirementTreeTable' as const,
+export const createTreeWidget = (items: TreeTableItem[], order = 99) => ({
+  id: `widget_primary_tree_${order}`,
+  type: TREE_WIDGET_KIND,
   title: '需求池树形列表',
   layout: { role: 'block' as const, span: 12, rowSpan: 9, order },
   items,
 })
 
-export const createRequirementChartWidget = (items: AnalyticChartDatum[], order = 99) => ({
-  id: `widget_requirement_chart_${order}`,
+export const createChartWidget = (items: AnalyticChartDatum[], order = 99) => ({
+  id: `widget_primary_chart_${order}`,
   type: 'analyticChart' as const,
   title: '需求状态分布',
   chartType: 'column' as const,
@@ -207,14 +335,14 @@ export const createRequirementChartWidget = (items: AnalyticChartDatum[], order 
   items,
 })
 
-export const deriveRequirementStatusChart = (items: RequirementListItem[]): AnalyticChartDatum[] => [
+export const deriveStatusChart = (items: PrimaryListItem[]): AnalyticChartDatum[] => [
   { label: '规划中', value: items.filter((item) => item.status === 'planned').length },
   { label: '进行中', value: items.filter((item) => item.status === 'in_progress').length },
   { label: '评审中', value: items.filter((item) => item.status === 'review').length },
   { label: '已完成', value: items.filter((item) => item.status === 'done').length },
 ]
 
-const toGanttTask = (item: RequirementListItem): GanttTaskItem => ({
+const toTimelineItem = (item: PrimaryListItem): GanttTaskItem => ({
   id: item.id,
   title: item.title,
   ownerName: item.ownerName,
@@ -226,7 +354,7 @@ const toGanttTask = (item: RequirementListItem): GanttTaskItem => ({
   parentId: item.parentId,
 })
 
-const buildRequirementTree = (items: RequirementListItem[]): TreeTableItem[] => {
+const buildTree = (items: PrimaryListItem[]): TreeTableItem[] => {
   const nodeMap = new Map<string, TreeTableItem>()
   items.forEach((item) => {
     nodeMap.set(item.id, { ...item, children: [] })
@@ -241,7 +369,6 @@ const buildRequirementTree = (items: RequirementListItem[]): TreeTableItem[] => 
         return
       }
     }
-
     roots.push(node)
   })
 

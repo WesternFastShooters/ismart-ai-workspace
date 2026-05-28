@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Bubble, Prompts, Sender, ThoughtChain } from '@ant-design/x'
 import { Avatar, Button, Card, Empty, Flex, Space, Tag, Typography } from 'antd'
 import {
@@ -37,11 +37,12 @@ export const ChatPane = ({
 }: ChatPaneProps) => {
   const [draft, setDraft] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [promptDismissed, setPromptDismissed] = useState(false)
-
-  useEffect(() => {
-    setPromptDismissed(false)
-  }, [conversationId])
+  const [promptState, setPromptState] = useState<{ conversationId?: string; dismissed: boolean }>({
+    conversationId,
+    dismissed: false,
+  })
+  const promptDismissed =
+    promptState.conversationId === conversationId ? promptState.dismissed : false
 
   const handleSubmit = async (value: string) => {
     const nextValue = value.trim()
@@ -103,7 +104,7 @@ export const ChatPane = ({
               icon={<CloseOutlined />}
               aria-label="关闭推荐问题"
               data-testid="dismiss-prompt-panel"
-              onClick={() => setPromptDismissed(true)}
+              onClick={() => setPromptState({ conversationId, dismissed: true })}
               style={{
                 position: 'absolute',
                 top: 10,

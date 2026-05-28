@@ -1,5 +1,10 @@
 import { pmoApi } from '../api/pmoApi'
-import type { PendingApproval } from '../shared/protocols'
+import type {
+  MutationExecuteRequest,
+  MutationPreviewRequest,
+  PendingApproval,
+  QuerySchema,
+} from '../shared/protocols'
 
 export const toolRegistry = {
   queryBugs(input: string) {
@@ -10,9 +15,6 @@ export const toolRegistry = {
   },
   revenueSummary(orgName: string) {
     return pmoApi.revenueSummary(orgName)
-  },
-  requirementPool() {
-    return pmoApi.queryRequirementPool()
   },
   projectDashboard() {
     return pmoApi.projectDashboard()
@@ -28,5 +30,17 @@ export const toolRegistry = {
   },
   retrieveKnowledge(input: string, conversationId: string) {
     return pmoApi.knowledgeSearch(input, conversationId)
+  },
+  getWorkbenchCatalog() {
+    return pmoApi.getWorkbenchCatalog()
+  },
+  queryWorkbench(payload: QuerySchema) {
+    return pmoApi.queryWorkbench(payload)
+  },
+  previewWorkbenchDelta(payload: MutationPreviewRequest) {
+    return pmoApi.previewWorkbenchDelta(payload)
+  },
+  executeWorkbenchDelta(payload: MutationExecuteRequest) {
+    return pmoApi.executeWorkbenchDelta(payload)
   },
 }

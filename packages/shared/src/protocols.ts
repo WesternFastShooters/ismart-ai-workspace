@@ -4,7 +4,7 @@ export type WidgetId = string
 export type PersonalWorkbenchId = string
 export type RegionId = 'summary' | 'main' | 'secondary' | 'activity'
 export type MessageRole = 'user' | 'assistant' | 'tool'
-export type Domain = 'bug' | 'knowledge' | 'revenue' | 'requirement'
+export type Domain = 'bug' | 'knowledge' | 'revenue' | 'requirement' | 'task' | 'milestone' | 'risk' | 'issue'
 export type IntentType = 'pure_chat' | 'query' | 'action' | 'knowledge' | 'followup_query'
 export type ShellStage = 'chat_idle' | 'chat_staged' | 'workbench_open' | 'workbench_hidden'
 export type WorkspaceOp = 'replace_topic' | 'append_slice' | 'patch_slice' | 'remove_slice'
@@ -16,6 +16,55 @@ export type RequirementPriority = 'P0' | 'P1' | 'P2'
 export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done'
 export type MilestoneStatus = 'planned' | 'at_risk' | 'done'
 export type AnalyticChartType = 'line' | 'column' | 'pie'
+export type QueryMode = 'record' | 'aggregate'
+export type SortDirection = 'asc' | 'desc'
+export type QueryFilterOp =
+  | 'eq'
+  | 'neq'
+  | 'contains'
+  | 'in'
+  | 'gte'
+  | 'lte'
+  | 'gt'
+  | 'lt'
+export type MetricType = 'count' | 'sum' | 'avg' | 'min' | 'max'
+export type ValueType =
+  | 'string'
+  | 'text'
+  | 'number'
+  | 'integer'
+  | 'date'
+  | 'datetime'
+  | 'boolean'
+  | 'enum'
+  | 'relation'
+export type RefreshMode = 'none' | 'replace_slice' | 'requery'
+export const PRIMARY_DOMAIN = 'requirement'
+export const PRIMARY_TEMPLATE = 'requirement_workspace'
+export const PROTOCOL_TEMPLATE = 'protocol_workspace'
+export const GRID_WIDGET_KIND = 'requirementTable'
+export const PROTOCOL_GRID_WIDGET_KIND = 'protocolDataGrid'
+export const BOARD_WIDGET_KIND = 'requirementKanban'
+export const TIMELINE_WIDGET_KIND = 'requirementGantt'
+export const TREE_WIDGET_KIND = 'requirementTreeTable'
+export const GRID_BLOCK_KIND = 'requirement-table'
+export const BOARD_BLOCK_KIND = 'requirement-kanban'
+export const TIMELINE_BLOCK_KIND = 'requirement-gantt'
+export const GRID_DATA_SHAPE = 'requirement-records'
+export const BOARD_DATA_SHAPE = 'requirement-board'
+export const TIMELINE_DATA_SHAPE = 'requirement-schedule'
+export const TASK_GRID_DATA_SHAPE = 'task-records'
+export const MILESTONE_GRID_DATA_SHAPE = 'milestone-records'
+export const RISK_GRID_DATA_SHAPE = 'risk-records'
+export const ISSUE_GRID_DATA_SHAPE = 'issue-records'
+export type BlockActionType =
+  | 'cell_edit_committed'
+  | 'schedule_move_committed'
+  | 'kanban_card_transitioned'
+  | 'row_selection_changed'
+  | 'request_add_column'
+  | 'request_sort_change'
+  | 'request_filter_change'
 
 export interface UserEntity {
   id: string
@@ -369,6 +418,492 @@ interface WidgetBase {
   id: WidgetId
   title?: string
   layout?: WidgetLayoutConfig
+  protocol?: WidgetProtocol
+  legacy?: Record<string, unknown>
+}
+
+export interface QueryField {
+  key: string
+}
+
+export interface QueryFilter {
+  field: string
+  op: QueryFilterOp
+  value: unknown
+}
+
+export interface QuerySort {
+  field: string
+  direction: SortDirection
+}
+
+export interface QueryGroupBy {
+  field: string
+}
+
+export interface QueryMetric {
+  type: MetricType
+  field?: string
+  as: string
+}
+
+export interface QueryRelation {
+  key: string
+  fields: QueryField[]
+}
+
+export interface QueryPagination {
+  page: number
+  pageSize: number
+}
+
+export interface QuerySchema {
+  id?: string
+  topic: string
+  entity: string
+  rendererType: string
+  dataShape: string
+  mode: QueryMode
+  fields?: QueryField[]
+  filters?: QueryFilter[]
+  sort?: QuerySort[]
+  pagination?: QueryPagination
+  groupBy?: QueryGroupBy[]
+  metrics?: QueryMetric[]
+  relations?: QueryRelation[]
+}
+
+export type QueryValidationIssueKind =
+  | 'unsupported_topic_entity'
+  | 'unsupported_renderer'
+  | 'unsupported_mode'
+  | 'unsupported_feature'
+  | 'missing_fields'
+  | 'field_limit_exceeded'
+  | 'unknown_field'
+  | 'duplicate_field'
+  | 'invalid_filter_field'
+  | 'invalid_filter_op'
+  | 'invalid_sort_field'
+  | 'invalid_sort_direction'
+  | 'invalid_pagination'
+
+export interface QueryValidationIssue {
+  kind: QueryValidationIssueKind
+  field?: string
+  op?: QueryFilterOp | string
+  message: string
+}
+
+export interface QueryRepairHint {
+  dropFields?: string[]
+  dropSortFields?: string[]
+  dropFilterFields?: string[]
+  fallbackFields?: string[]
+}
+
+export type QueryResolutionStrategy = 'candidate' | 'repair' | 'fallback'
+
+export interface QuerySchemaResolutionMetadata {
+  source: QueryResolutionStrategy
+  fallbackFields?: string[]
+}
+
+export interface WorkbenchQueryErrorPayload {
+  code: 'INVALID_QUERY_SCHEMA'
+  message: string
+  details: QueryValidationIssue[]
+  repairHint?: QueryRepairHint
+}
+
+export interface FieldOption {
+  label: string
+  value: string
+}
+
+export interface EditorDefinition {
+  type: 'text' | 'select' | 'readonly'
+  placeholder?: string
+  options?: FieldOption[]
+}
+
+export interface FieldDefinition {
+  key: string
+  label: string
+  valueType: ValueType
+  sourcePath: string
+  readable: boolean
+  writable: boolean
+  sortable: boolean
+  filterableOps: QueryFilterOp[]
+  groupable: boolean
+  aggregatableMetrics: MetricType[]
+  rendererTypes: string[]
+  editor?: EditorDefinition
+  enumOptions?: FieldOption[]
+  relationKey?: string
+}
+
+export interface RendererDefinition {
+  rendererType: string
+  dataShape: string
+  supportedEntities: string[]
+  requiredFieldSets: string[][]
+  optionalFieldSets: string[][]
+  supportedActions: BlockActionType[]
+  capabilities: Record<string, boolean>
+}
+
+export interface CommandDefinition {
+  deltaType: string
+  entity: string
+  writableFields: string[]
+  requiredPermissions: string[]
+  requiresPreview: boolean
+  requiresApprovalRule: boolean
+  supportedRendererTypes: string[]
+}
+
+export interface BlockDefinitionDescriptor {
+  blockType: string
+  rendererType: string
+  dataShape: string
+  entity: string
+  supportedActions: BlockActionType[]
+  capabilities: Record<string, boolean>
+}
+
+export interface WorkbenchCatalogResponse {
+  entities: Array<{
+    topic: string
+    entity: string
+    blockTypes: string[]
+  }>
+  fields: FieldDefinition[]
+  renderers: RendererDefinition[]
+  commands: CommandDefinition[]
+  blocks: BlockDefinitionDescriptor[]
+}
+
+export interface DataGridColumnSchema {
+  key: string
+  label: string
+  valueType: ValueType
+  editable: boolean
+  width?: number
+  editor?: EditorDefinition
+}
+
+export interface SlicePayload {
+  rendererType: string
+  dataShape: string
+  schema: Record<string, unknown>
+  data: Record<string, unknown>
+  capabilities: Record<string, boolean>
+  meta?: {
+    querySchemaId?: string
+    entity?: string
+    totalCount?: number
+  }
+}
+
+export interface WorkbenchQueryResolutionSuccess {
+  ok: true
+  querySchema: QuerySchema
+  metadata: QuerySchemaResolutionMetadata
+  slicePayload: SlicePayload
+  attempts: number
+  usedFallback: boolean
+  resolutionStrategy: QueryResolutionStrategy
+}
+
+export interface WorkbenchQueryResolutionFailure {
+  ok: false
+  attempts: number
+  lastQuerySchema: QuerySchema
+  metadata: QuerySchemaResolutionMetadata
+  usedFallback: boolean
+  resolutionStrategy: QueryResolutionStrategy
+  errorMessage: string
+}
+
+export type WorkbenchQueryResolutionResult =
+  | WorkbenchQueryResolutionSuccess
+  | WorkbenchQueryResolutionFailure
+
+export interface DataGridRow {
+  id: string
+  version?: number
+  values: Record<string, unknown>
+}
+
+export interface DataGridSlicePayload extends SlicePayload {
+  rendererType: 'data-grid/v1'
+  dataShape: string
+  schema: {
+    columns: DataGridColumnSchema[]
+  }
+  data: {
+    rows: DataGridRow[]
+  }
+}
+
+export interface GanttSliceItem {
+  id: string
+  version?: number
+  title: string
+  startDate: string
+  endDate: string
+  status: RequirementStatus
+  ownerName?: string
+  projectName?: string
+  progress?: number
+}
+
+export interface GanttSlicePayload extends SlicePayload {
+  rendererType: 'gantt/v1'
+  dataShape: 'requirement-schedule'
+  schema: {
+    fields: string[]
+  }
+  data: {
+    items: GanttSliceItem[]
+    dependencies: Array<{ from: string; to: string }>
+  }
+}
+
+export interface KanbanLane {
+  key: string
+  title: string
+  statuses: RequirementStatus[]
+}
+
+export interface KanbanCard {
+  id: string
+  version?: number
+  lane: string
+  title: string
+  priority: RequirementPriority
+  ownerName?: string
+  projectName?: string
+  endDate?: string
+  progress?: number
+}
+
+export interface KanbanSlicePayload extends SlicePayload {
+  rendererType: 'kanban/v1'
+  dataShape: 'requirement-board'
+  schema: {
+    lanes: KanbanLane[]
+  }
+  data: {
+    cards: KanbanCard[]
+  }
+}
+
+export interface BlockActionTarget {
+  entity: string
+  id?: string
+  ids?: string[]
+  field?: string
+}
+
+export interface BlockAction {
+  actionType: BlockActionType
+  rendererType: string
+  dataShape: string
+  widgetId: string
+  workspaceId?: string
+  target: BlockActionTarget
+  payload: Record<string, unknown>
+}
+
+export interface TableCellEditCommittedPayload {
+  rowId: string
+  field: string
+  value: unknown
+  previousValue?: unknown
+  rowVersion?: number
+}
+
+export interface TableRowSelectionChangedPayload {
+  rowIds: string[]
+}
+
+export interface TableRequestAddColumnPayload {
+  field: string
+}
+
+export interface TableRequestSortChangePayload {
+  field: string
+  direction: SortDirection
+}
+
+export interface TableRequestFilterChangePayload {
+  field: string
+  op: QueryFilterOp
+  value: unknown
+}
+
+export interface MutationDelta {
+  requestId?: string
+  deltaType: string
+  entity: string
+  target: { ids: string[] }
+  changes: Record<string, unknown>
+  concurrency?: {
+    targetVersions: Record<string, number>
+    policy: 'reject_on_conflict'
+  }
+  context: {
+    topic: string
+    rendererType: string
+    dataShape: string
+    widgetId?: string
+    workspaceId?: string
+    querySchemaId?: string
+  }
+}
+
+export interface CommandPreviewChange {
+  field: string
+  before: unknown
+  after: unknown
+}
+
+export interface CommandPreview {
+  deltaType: string
+  entity: string
+  targetIds: string[]
+  summary: string
+  changes: CommandPreviewChange[]
+}
+
+export interface WorkspaceRefreshPolicy {
+  mode: RefreshMode
+  querySchemaId?: string
+  widgetId?: string
+  workspaceId?: string
+  slicePayload?: SlicePayload
+}
+
+export interface WorkspacePatch {
+  patches: WorkspacePatchOperation[]
+}
+
+export interface MutationPreviewRequest {
+  delta: MutationDelta
+}
+
+export interface MutationPreviewResponse {
+  previewToken: string
+  commandPreview: CommandPreview
+  affectedVersions: Record<string, number>
+  requiresApproval: boolean
+  workspacePatchPlan?: WorkspacePatch
+}
+
+export interface MutationExecuteRequest {
+  delta: MutationDelta
+  previewToken: string
+  idempotencyKey: string
+}
+
+export interface MutationResult {
+  commandPreview: CommandPreview
+  workspacePatch?: WorkspacePatch
+  refreshPolicy: WorkspaceRefreshPolicy
+  affectedVersions: Record<string, number>
+}
+
+export interface WidgetProtocol {
+  blockType: string
+  rendererType: string
+  dataShape: string
+  querySchemaId?: string
+  slicePayload?: SlicePayload
+  capabilities?: Record<string, boolean>
+  fieldMapping?: RequirementProtocolFieldMapping
+}
+
+export interface RequirementProtocolFieldMapping {
+  legacyToCanonical: Record<string, string>
+  canonicalToLegacy: Record<string, string>
+}
+
+export const REQUIREMENT_FIELD_MAPPING: RequirementProtocolFieldMapping = {
+  legacyToCanonical: {
+    title: 'requirement.title',
+    priority: 'requirement.priority',
+    ownerName: 'requirement.owner.displayName',
+    projectName: 'requirement.project.name',
+    startDate: 'requirement.plannedStartDate',
+    endDate: 'requirement.plannedEndDate',
+    status: 'requirement.status',
+    progress: 'requirement.progress',
+  },
+  canonicalToLegacy: {
+    'requirement.title': 'title',
+    'requirement.priority': 'priority',
+    'requirement.owner.displayName': 'ownerName',
+    'requirement.project.name': 'projectName',
+    'requirement.plannedStartDate': 'startDate',
+    'requirement.plannedEndDate': 'endDate',
+    'requirement.status': 'status',
+    'requirement.progress': 'progress',
+  },
+}
+
+export type PrimaryListItem = RequirementListItem
+export type PrimaryFieldMapping = RequirementProtocolFieldMapping
+export const PRIMARY_FIELD_MAPPING: PrimaryFieldMapping = REQUIREMENT_FIELD_MAPPING
+export const PRIMARY_TITLE_FIELD = PRIMARY_FIELD_MAPPING.legacyToCanonical.title
+export const PRIMARY_OWNER_EMAIL_FIELD = 'requirement.owner.email'
+
+export const REQUIREMENT_DATA_GRID_QUERY_EXAMPLE: QuerySchema = {
+  id: 'query_requirement_grid_example',
+  topic: 'requirement',
+  entity: 'requirement',
+  rendererType: 'data-grid/v1',
+  dataShape: 'requirement-records',
+  mode: 'record',
+  fields: [
+    { key: 'requirement.title' },
+    { key: 'requirement.priority' },
+    { key: 'requirement.owner.displayName' },
+    { key: 'requirement.project.name' },
+    { key: 'requirement.plannedStartDate' },
+    { key: 'requirement.plannedEndDate' },
+    { key: 'requirement.status' },
+    { key: 'requirement.progress' },
+  ],
+  sort: [{ field: 'requirement.plannedStartDate', direction: 'asc' }],
+  pagination: { page: 1, pageSize: 50 },
+}
+
+export const REQUIREMENT_UPDATE_FIELDS_DELTA_EXAMPLE: MutationDelta = {
+  requestId: 'delta_requirement_update_example',
+  deltaType: 'update_fields',
+  entity: 'requirement',
+  target: { ids: ['requirement_wallet_pool'] },
+  changes: {
+    ownerId: 'user_zhangsan',
+    status: 'in_progress',
+  },
+  concurrency: {
+    targetVersions: {
+      requirement_wallet_pool: 3,
+    },
+    policy: 'reject_on_conflict',
+  },
+  context: {
+    topic: 'requirement',
+    rendererType: 'data-grid/v1',
+    dataShape: 'requirement-records',
+    widgetId: 'widget_requirement_table',
+    workspaceId: 'workspace_requirement_example',
+    querySchemaId: 'query_requirement_grid_example',
+  },
 }
 
 export type WidgetSchema =
@@ -400,6 +935,10 @@ export type WidgetSchema =
   | (WidgetBase & {
       type: 'requirementTable'
       items: RequirementListItem[]
+    })
+  | (WidgetBase & {
+      type: 'protocolDataGrid'
+      items: Array<Record<string, unknown>>
     })
   | (WidgetBase & {
       type: 'requirementKanban'
@@ -437,7 +976,13 @@ export interface WorkspaceSession {
   domain: Domain
   topicKey: string
   title: string
-  template: 'bug_dashboard' | 'knowledge_brief' | 'revenue_dashboard' | 'requirement_workspace' | 'project_dashboard'
+  template:
+    | 'bug_dashboard'
+    | 'knowledge_brief'
+    | 'revenue_dashboard'
+    | 'requirement_workspace'
+    | 'project_dashboard'
+    | 'protocol_workspace'
   widgetsByRegion: Record<RegionId, WidgetSchema[]>
   status: 'active' | 'history'
   meta: Record<string, string>

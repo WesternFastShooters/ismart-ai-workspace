@@ -25,13 +25,7 @@ export class AppDb extends Dexie {
   constructor() {
     super('ismart-ai-workspace-demo')
 
-    this.version(5).stores({
-      users: null,
-      projects: null,
-      bugs: null,
-      requirements: null,
-      revenueSnapshots: null,
-      knowledgeDocs: null,
+    this.version(6).stores({
       conversations: 'id, createdAt',
       messages: 'id, conversationId, createdAt',
       workspaces: 'id, conversationId, updatedAt',

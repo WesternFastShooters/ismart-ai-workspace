@@ -9,6 +9,7 @@ import (
 	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/llm"
 	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/service"
 	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/store/sqlite"
+	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/workbench"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 )
@@ -33,12 +34,14 @@ func New(env config.Env) http.Handler {
 	var revenueService *service.RevenueService
 	var portfolioService *service.PortfolioService
 	var knowledgeService *service.KnowledgeService
+	var workbenchService *workbench.Service
 	if err == nil {
 		bugService = service.NewBugService(sqlite.NewBugRepository(db))
 		requirementService = service.NewRequirementService(sqlite.NewRequirementRepository(db))
 		revenueService = service.NewRevenueService(sqlite.NewRevenueRepository(db))
 		portfolioService = service.NewPortfolioService(sqlite.NewPortfolioRepository(db))
 		knowledgeService = service.NewKnowledgeService(sqlite.NewKnowledgeRepository(db))
+		workbenchService = workbench.New(requirementService, portfolioService)
 	}
 
 	if bugService != nil {
@@ -57,17 +60,6 @@ func New(env config.Env) http.Handler {
 		r.Get("/api/tasks", handlers.NotImplemented("tasks.query"))
 		r.Get("/api/milestones", handlers.NotImplemented("milestones.query"))
 	}
-	if requirementService != nil {
-		r.Get("/api/requirements", handlers.RequirementsTable(requirementService))
-		r.Get("/api/requirements/views/gantt", handlers.RequirementsGantt(requirementService))
-		r.Get("/api/requirements/views/tree", handlers.RequirementsTree(requirementService))
-		r.Get("/api/requirements/views/chart", handlers.RequirementsChart(requirementService))
-	} else {
-		r.Get("/api/requirements", handlers.NotImplemented("requirements.query"))
-		r.Get("/api/requirements/views/gantt", handlers.NotImplemented("requirements.gantt"))
-		r.Get("/api/requirements/views/tree", handlers.NotImplemented("requirements.tree"))
-		r.Get("/api/requirements/views/chart", handlers.NotImplemented("requirements.chart"))
-	}
 	if revenueService != nil {
 		r.Get("/api/revenue/summary", handlers.RevenueSummary(revenueService))
 		r.Get("/api/revenue/related-projects", handlers.RevenueRelatedProjects(revenueService))
@@ -80,6 +72,17 @@ func New(env config.Env) http.Handler {
 	} else {
 		r.Get("/api/knowledge/search", handlers.NotImplemented("knowledge.search"))
 	}
+	if workbenchService != nil {
+		r.Get("/api/workbench/catalog", handlers.WorkbenchCatalog(workbenchService))
+		r.Post("/api/workbench/query", handlers.WorkbenchQuery(workbenchService))
+		r.Post("/api/workbench/delta/preview", handlers.WorkbenchDeltaPreview(workbenchService))
+		r.Post("/api/workbench/delta/execute", handlers.WorkbenchDeltaExecute(workbenchService))
+	} else {
+		r.Get("/api/workbench/catalog", handlers.NotImplemented("workbench.catalog"))
+		r.Post("/api/workbench/query", handlers.NotImplemented("workbench.query"))
+		r.Post("/api/workbench/delta/preview", handlers.NotImplemented("workbench.delta.preview"))
+		r.Post("/api/workbench/delta/execute", handlers.NotImplemented("workbench.delta.execute"))
+	}
 
 	return r
 }
@@ -87,7 +90,7 @@ func New(env config.Env) http.Handler {
 func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Demo-Actor-Id")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 
 		if r.Method == http.MethodOptions {

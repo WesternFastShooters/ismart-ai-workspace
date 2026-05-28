@@ -101,70 +101,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/requirements": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getRequirementPool"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/requirements/views/chart": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getRequirementChart"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/requirements/views/gantt": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getRequirementGantt"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/requirements/views/tree": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getRequirementTree"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/revenue/related-projects": {
         parameters: {
             query?: never;
@@ -207,6 +143,70 @@ export interface paths {
         get: operations["listTasks"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workbench/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getWorkbenchCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workbench/delta/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["postWorkbenchDeltaExecute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workbench/delta/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["postWorkbenchDeltaPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workbench/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["postWorkbenchQuery"];
         delete?: never;
         options?: never;
         head?: never;
@@ -258,6 +258,33 @@ export interface components {
             label: string;
             value: number;
         };
+        BlockAction: {
+            actionType: string;
+            dataShape: string;
+            payload: {
+                [key: string]: unknown;
+            };
+            rendererType: string;
+            target: components["schemas"]["BlockActionTarget"];
+            widgetId: string;
+            workspaceId?: string;
+        };
+        BlockActionTarget: {
+            entity: string;
+            field?: string;
+            id?: string;
+            ids?: string[];
+        };
+        BlockDefinitionDescriptor: {
+            blockType: string;
+            capabilities: {
+                [key: string]: boolean;
+            };
+            dataShape: string;
+            entity: string;
+            rendererType: string;
+            supportedActions: string[];
+        };
         BugEntity: {
             assigneeId: string;
             createdAt: string;
@@ -283,14 +310,32 @@ export interface components {
             status: string;
             title: string;
         };
-        ChartItemsResponse: {
-            items: components["schemas"]["AnalyticChartDatum"][];
-        };
         Citation: {
             id: string;
             snippet: string;
             source: string;
             title: string;
+        };
+        CommandDefinition: {
+            deltaType: string;
+            entity: string;
+            requiredPermissions: string[];
+            requiresApprovalRule: boolean;
+            requiresPreview: boolean;
+            supportedRendererTypes: string[];
+            writableFields: string[];
+        };
+        CommandPreview: {
+            changes: components["schemas"]["CommandPreviewChange"][];
+            deltaType: string;
+            entity: string;
+            summary: string;
+            targetIds: string[];
+        };
+        CommandPreviewChange: {
+            after: unknown;
+            before: unknown;
+            field: string;
         };
         CreateBugRequest: {
             assigneeName: string;
@@ -301,8 +346,58 @@ export interface components {
             bug: components["schemas"]["BugEntity"];
             item: components["schemas"]["BugTableItem"];
         };
-        GanttItemsResponse: {
-            items: components["schemas"]["GanttTaskItem"][];
+        DataGridColumnSchema: {
+            editable: boolean;
+            editor?: components["schemas"]["EditorDefinition"];
+            key: string;
+            label: string;
+            valueType: string;
+            width?: number;
+        };
+        DataGridRow: {
+            id: string;
+            values: {
+                [key: string]: unknown;
+            };
+            version?: number;
+        };
+        DataGridSlicePayload: components["schemas"]["SlicePayload"] & {
+            data?: {
+                rows: components["schemas"]["DataGridRow"][];
+            };
+            /** @enum {string} */
+            dataShape?: "requirement-records";
+            /** @enum {string} */
+            rendererType?: "data-grid/v1";
+            schema?: {
+                columns: components["schemas"]["DataGridColumnSchema"][];
+            };
+        };
+        EditorDefinition: {
+            options?: components["schemas"]["FieldOption"][];
+            placeholder?: string;
+            /** @enum {string} */
+            type: "text" | "select" | "readonly";
+        };
+        FieldDefinition: {
+            aggregatableMetrics: string[];
+            editor?: components["schemas"]["EditorDefinition"];
+            enumOptions?: components["schemas"]["FieldOption"][];
+            filterableOps: string[];
+            groupable: boolean;
+            key: string;
+            label: string;
+            readable: boolean;
+            relationKey?: string;
+            rendererTypes: string[];
+            sortable: boolean;
+            sourcePath: string;
+            valueType: string;
+            writable: boolean;
+        };
+        FieldOption: {
+            label: string;
+            value: string;
         };
         GanttTaskItem: components["schemas"]["RequirementListItem"];
         KnowledgeSearchResponse: {
@@ -327,6 +422,60 @@ export interface components {
             status: string;
             title: string;
         };
+        MutationDelta: {
+            changes: {
+                [key: string]: unknown;
+            };
+            concurrency?: components["schemas"]["MutationDeltaConcurrency"];
+            context: components["schemas"]["MutationDeltaContext"];
+            deltaType: string;
+            entity: string;
+            requestId?: string;
+            target: components["schemas"]["MutationDeltaTarget"];
+        };
+        MutationDeltaConcurrency: {
+            /** @enum {string} */
+            policy: "reject_on_conflict";
+            targetVersions: {
+                [key: string]: number;
+            };
+        };
+        MutationDeltaContext: {
+            dataShape: string;
+            querySchemaId?: string;
+            rendererType: string;
+            topic: string;
+            widgetId?: string;
+            workspaceId?: string;
+        };
+        MutationDeltaTarget: {
+            ids: string[];
+        };
+        MutationExecuteRequest: {
+            delta: components["schemas"]["MutationDelta"];
+            idempotencyKey: string;
+            previewToken: string;
+        };
+        MutationPreviewRequest: {
+            delta: components["schemas"]["MutationDelta"];
+        };
+        MutationPreviewResponse: {
+            affectedVersions: {
+                [key: string]: number;
+            };
+            commandPreview: components["schemas"]["CommandPreview"];
+            previewToken: string;
+            requiresApproval: boolean;
+            workspacePatchPlan?: components["schemas"]["WorkspacePatch"];
+        };
+        MutationResult: {
+            affectedVersions: {
+                [key: string]: number;
+            };
+            commandPreview: components["schemas"]["CommandPreview"];
+            refreshPolicy: components["schemas"]["WorkspaceRefreshPolicy"];
+            workspacePatch?: components["schemas"]["WorkspacePatch"];
+        };
         ProjectDashboardCard: {
             bugCount: number;
             id: string;
@@ -345,12 +494,70 @@ export interface components {
             projectCards: components["schemas"]["ProjectDashboardCard"][];
             summaryCards: components["schemas"]["MetricCardItem"][];
         };
+        QueryField: {
+            key: string;
+        };
+        QueryFilter: {
+            field: string;
+            /** @enum {string} */
+            op: "eq" | "neq" | "contains" | "in" | "gte" | "lte" | "gt" | "lt";
+            value: unknown;
+        };
+        QueryGroupBy: {
+            field: string;
+        };
+        QueryMetric: {
+            as: string;
+            field?: string;
+            /** @enum {string} */
+            type: "count" | "sum" | "avg" | "min" | "max";
+        };
+        QueryPagination: {
+            page: number;
+            pageSize: number;
+        };
+        QueryRelation: {
+            fields: components["schemas"]["QueryField"][];
+            key: string;
+        };
+        QuerySchema: {
+            dataShape: string;
+            entity: string;
+            fields?: components["schemas"]["QueryField"][];
+            filters?: components["schemas"]["QueryFilter"][];
+            groupBy?: components["schemas"]["QueryGroupBy"][];
+            id?: string;
+            metrics?: components["schemas"]["QueryMetric"][];
+            /** @enum {string} */
+            mode: "record" | "aggregate";
+            pagination?: components["schemas"]["QueryPagination"];
+            relations?: components["schemas"]["QueryRelation"][];
+            rendererType: string;
+            sort?: components["schemas"]["QuerySort"][];
+            topic: string;
+        };
+        QuerySort: {
+            /** @enum {string} */
+            direction: "asc" | "desc";
+            field: string;
+        };
         RelatedProjectRow: {
             id: string;
             ownerName: string;
             projectName: string;
             projectTime: string;
             status: string;
+        };
+        RendererDefinition: {
+            capabilities: {
+                [key: string]: boolean;
+            };
+            dataShape: string;
+            optionalFieldSets: string[][];
+            rendererType: string;
+            requiredFieldSets: string[][];
+            supportedActions: string[];
+            supportedEntities: string[];
         };
         RequirementListItem: {
             endDate: string;
@@ -363,10 +570,6 @@ export interface components {
             startDate: string;
             status: string;
             title: string;
-        };
-        RequirementPoolTableResponse: {
-            items: components["schemas"]["RequirementListItem"][];
-            kanbanItems: components["schemas"]["RequirementListItem"][];
         };
         RetrievalHit: {
             conversationId: string;
@@ -388,6 +591,25 @@ export interface components {
             relatedProjectIds: string[];
             yoy: number;
         };
+        SlicePayload: {
+            capabilities: {
+                [key: string]: boolean;
+            };
+            data: {
+                [key: string]: unknown;
+            };
+            dataShape: string;
+            meta?: components["schemas"]["SlicePayloadMeta"];
+            rendererType: string;
+            schema: {
+                [key: string]: unknown;
+            };
+        };
+        SlicePayloadMeta: {
+            entity?: string;
+            querySchemaId?: string;
+            totalCount?: number;
+        };
         TaskListItem: {
             assigneeName: string;
             dueDate: string;
@@ -400,11 +622,66 @@ export interface components {
             status: string;
             title: string;
         };
-        TreeItemsResponse: {
-            items: components["schemas"]["TreeTableItem"][];
-        };
         TreeTableItem: components["schemas"]["RequirementListItem"] & {
             children?: components["schemas"]["TreeTableItem"][];
+        };
+        WorkbenchCatalogEntity: {
+            blockTypes: string[];
+            entity: string;
+            topic: string;
+        };
+        WorkbenchCatalogResponse: {
+            blocks: components["schemas"]["BlockDefinitionDescriptor"][];
+            commands: components["schemas"]["CommandDefinition"][];
+            entities: components["schemas"]["WorkbenchCatalogEntity"][];
+            fields: components["schemas"]["FieldDefinition"][];
+            renderers: components["schemas"]["RendererDefinition"][];
+        };
+        WorkspacePatch: {
+            patches: components["schemas"]["WorkspacePatchOperation"][];
+        };
+        WorkspacePatchOperation: {
+            /** @enum {string} */
+            op: "replaceWidget";
+            widget: {
+                [key: string]: unknown;
+            };
+            widgetId: string;
+            workspaceId: string;
+        } | {
+            items: unknown[];
+            /** @enum {string} */
+            op: "appendWidgetItems";
+            widgetId: string;
+            workspaceId: string;
+        } | {
+            /** @enum {string} */
+            op: "appendRegionWidget";
+            region: string;
+            widget: {
+                [key: string]: unknown;
+            };
+            workspaceId: string;
+        } | {
+            /** @enum {string} */
+            op: "removeWidget";
+            widgetId: string;
+            workspaceId: string;
+        } | {
+            meta: {
+                [key: string]: string;
+            };
+            /** @enum {string} */
+            op: "updateWorkspaceMeta";
+            workspaceId: string;
+        };
+        WorkspaceRefreshPolicy: {
+            /** @enum {string} */
+            mode: "none" | "replace_slice" | "requery";
+            querySchemaId?: string;
+            slicePayload?: components["schemas"]["SlicePayload"];
+            widgetId?: string;
+            workspaceId?: string;
         };
     };
     responses: never;
@@ -570,86 +847,6 @@ export interface operations {
             };
         };
     };
-    getRequirementPool: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Requirement pool */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RequirementPoolTableResponse"];
-                };
-            };
-        };
-    };
-    getRequirementChart: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Requirement chart view */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChartItemsResponse"];
-                };
-            };
-        };
-    };
-    getRequirementGantt: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Requirement gantt view */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GanttItemsResponse"];
-                };
-            };
-        };
-    };
-    getRequirementTree: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Requirement tree view */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TreeItemsResponse"];
-                };
-            };
-        };
-    };
     getRelatedProjects: {
         parameters: {
             query: {
@@ -714,6 +911,102 @@ export interface operations {
                     "application/json": {
                         items: components["schemas"]["TaskListItem"][];
                     };
+                };
+            };
+        };
+    };
+    getWorkbenchCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workbench field, renderer, and command catalog */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkbenchCatalogResponse"];
+                };
+            };
+        };
+    };
+    postWorkbenchDeltaExecute: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Demo-Actor-Id"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MutationExecuteRequest"];
+            };
+        };
+        responses: {
+            /** @description Mutation execution result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResult"];
+                };
+            };
+        };
+    };
+    postWorkbenchDeltaPreview: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Demo-Actor-Id"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MutationPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Delta preview response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationPreviewResponse"];
+                };
+            };
+        };
+    };
+    postWorkbenchQuery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuerySchema"];
+            };
+        };
+        responses: {
+            /** @description Renderer payload for a legal workbench query */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlicePayload"];
                 };
             };
         };

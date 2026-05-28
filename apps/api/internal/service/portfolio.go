@@ -106,6 +106,91 @@ func (s *PortfolioService) QueryMilestones(ctx context.Context) ([]domain.Milest
 	return items, nil
 }
 
+func (s *PortfolioService) QueryRisks(ctx context.Context) ([]domain.RiskListItem, error) {
+	risks, err := s.repo.ListRisks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	users, err := s.repo.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	projects, err := s.repo.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	userMap := mapUsers(users)
+	projectMap := mapProjects(projects)
+
+	items := make([]domain.RiskListItem, 0, len(risks))
+	for _, risk := range risks {
+		ownerName := "未知"
+		if user, ok := userMap[risk.OwnerID]; ok {
+			ownerName = user.Name
+		}
+		projectName := "未知项目"
+		if project, ok := projectMap[risk.ProjectID]; ok {
+			projectName = project.Name
+		}
+		items = append(items, domain.RiskListItem{
+			ID:          risk.ID,
+			Title:       risk.Title,
+			Category:    risk.Category,
+			Level:       risk.Level,
+			Status:      risk.Status,
+			OwnerName:   ownerName,
+			ProjectName: projectName,
+			Probability: risk.Probability,
+			Impact:      risk.Impact,
+			DueDate:     risk.DueDate,
+		})
+	}
+	return items, nil
+}
+
+func (s *PortfolioService) QueryIssues(ctx context.Context) ([]domain.IssueListItem, error) {
+	issues, err := s.repo.ListIssues(ctx)
+	if err != nil {
+		return nil, err
+	}
+	users, err := s.repo.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	projects, err := s.repo.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	userMap := mapUsers(users)
+	projectMap := mapProjects(projects)
+
+	items := make([]domain.IssueListItem, 0, len(issues))
+	for _, issue := range issues {
+		ownerName := "未知"
+		if user, ok := userMap[issue.OwnerID]; ok {
+			ownerName = user.Name
+		}
+		projectName := "未知项目"
+		if project, ok := projectMap[issue.ProjectID]; ok {
+			projectName = project.Name
+		}
+		items = append(items, domain.IssueListItem{
+			ID:           issue.ID,
+			Title:        issue.Title,
+			Description:  issue.Description,
+			Severity:     issue.Severity,
+			Status:       issue.Status,
+			OwnerName:    ownerName,
+			ProjectName:  projectName,
+			IdentifiedAt: issue.IdentifiedAt,
+			RootCause:    issue.RootCause,
+		})
+	}
+	return items, nil
+}
+
 func (s *PortfolioService) QueryProjectDashboard(ctx context.Context) (domain.ProjectDashboardResponse, error) {
 	projects, err := s.repo.ListProjects(ctx)
 	if err != nil {

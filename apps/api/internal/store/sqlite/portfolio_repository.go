@@ -9,11 +9,15 @@ import (
 )
 
 type PortfolioRepository struct {
+	db      *sql.DB
 	queries *sqlcgen.Queries
 }
 
 func NewPortfolioRepository(db *sql.DB) *PortfolioRepository {
-	return &PortfolioRepository{queries: sqlcgen.New(db)}
+	return &PortfolioRepository{
+		db:      db,
+		queries: sqlcgen.New(db),
+	}
 }
 
 func (r *PortfolioRepository) ListProjects(ctx context.Context) ([]domain.ProjectEntity, error) {
@@ -62,4 +66,77 @@ func (r *PortfolioRepository) ListMilestones(ctx context.Context) ([]domain.Mile
 		return nil, err
 	}
 	return mapMilestones(rows), nil
+}
+
+func (r *PortfolioRepository) ListRisks(ctx context.Context) ([]domain.RiskEntity, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id, project_id, owner_id, title, category, probability, impact, level, status, COALESCE(due_date, '')
+		FROM risk
+		WHERE deleted_at IS NULL
+		ORDER BY due_date ASC, id ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]domain.RiskEntity, 0)
+	for rows.Next() {
+		var item domain.RiskEntity
+		if err := rows.Scan(
+			&item.ID,
+			&item.ProjectID,
+			&item.OwnerID,
+			&item.Title,
+			&item.Category,
+			&item.Probability,
+			&item.Impact,
+			&item.Level,
+			&item.Status,
+			&item.DueDate,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (r *PortfolioRepository) ListIssues(ctx context.Context) ([]domain.IssueEntity, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id, project_id, owner_id, title, COALESCE(description, ''), severity, status, identified_at, COALESCE(root_cause, '')
+		FROM issue
+		WHERE deleted_at IS NULL
+		ORDER BY identified_at DESC, id ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]domain.IssueEntity, 0)
+	for rows.Next() {
+		var item domain.IssueEntity
+		if err := rows.Scan(
+			&item.ID,
+			&item.ProjectID,
+			&item.OwnerID,
+			&item.Title,
+			&item.Description,
+			&item.Severity,
+			&item.Status,
+			&item.IdentifiedAt,
+			&item.RootCause,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

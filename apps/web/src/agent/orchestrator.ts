@@ -1,6 +1,8 @@
 import { toolRegistry } from './toolRegistry'
 import { llmRuntime } from './llmRuntime'
 import { responseComposer } from './responseComposer'
+import { blockRegistry } from '../blocks/registry'
+import { visibleFieldKeysFromWidget } from '../blocks/genericDefinitions'
 import type {
   ActivityItem,
   ContextAnchor,
@@ -10,16 +12,18 @@ import type {
   WorkspacePatchOperation,
 } from '../shared/protocols'
 import {
+  GRID_BLOCK_KIND,
+  PRIMARY_DOMAIN,
+} from '../shared/protocols'
+import {
   createBugWorkspace,
   createKnowledgeWorkspace,
+  createProtocolDataGridWorkspace,
   createRelatedProjectsWidget,
-  createRequirementChartWidget,
-  createRequirementGanttWidget,
-  createRequirementKanbanWidget,
-  createRequirementTreeWidget,
-  createRequirementWorkspace,
+  createWorkspace,
   createRevenueWorkspace,
 } from '../workspace/factories'
+import { resolveWorkbenchQuery } from '../workbench/queryResolver'
 import { makeId, nowIso } from '../shared/utils'
 
 const activity = (title: string, description: string, status: ActivityItem['status']): ActivityItem => ({
@@ -76,23 +80,25 @@ const parseCreateBug = (input: string, conversationId: string): PendingApproval 
   }
 }
 
-const isRequirementIntent = (input: string) =>
+const isIntent = (input: string) =>
   input.includes('需求池') || (input.includes('需求') && !input.includes('bug') && !input.includes('Bug'))
 
-const resolveRequirementInitialWidget = (input: string): 'table' | 'kanban' | 'gantt' | 'tree' | 'chart' => {
-  if (input.includes('甘特')) return 'gantt'
-  if (input.includes('看板')) return 'kanban'
-  if (input.includes('树形')) return 'tree'
-  if (input.includes('图表') || input.includes('报表') || input.includes('分布')) return 'chart'
-  return 'table'
-}
+const isColumnFollowup = (input: string) =>
+  input.includes('加一列') || input.includes('追加一列') || input.includes('增加一列')
 
-const resolveRequirementAppendWidget = (input: string) => {
-  if (input.includes('甘特')) return 'gantt' as const
-  if (input.includes('看板')) return 'kanban' as const
-  if (input.includes('树形')) return 'tree' as const
-  if (input.includes('图表') || input.includes('报表') || input.includes('分布')) return 'chart' as const
-  return undefined
+const queryEntityIntents = [
+  { entity: 'task', title: '任务工作台', replyName: '任务列表', keywords: ['任务'] },
+  { entity: 'milestone', title: '里程碑工作台', replyName: '里程碑列表', keywords: ['里程碑'] },
+  { entity: 'risk', title: '风险工作台', replyName: '风险列表', keywords: ['风险'] },
+  { entity: 'issue', title: '问题工作台', replyName: '问题列表', keywords: ['issue', '问题单', '问题列表'] },
+] as const
+
+const resolveQueryEntityIntent = (input: string) =>
+  queryEntityIntents.find((item) => item.keywords.some((keyword) => input.includes(keyword)))
+
+const activeGridLabel = (workspace?: OrchestratorContext['activeWorkspace']) => {
+  const title = workspace?.title?.trim()
+  return title && title.length > 0 ? title : '当前表格'
 }
 
 export const runOrchestrator = async (
@@ -295,86 +301,191 @@ export const runOrchestrator = async (
     }
   }
 
-  if (context.activeWorkspace?.domain === 'requirement') {
-    const appendWidgetType = resolveRequirementAppendWidget(normalized)
-    if (appendWidgetType) {
-      const data = await toolRegistry.requirementPool()
-      const orderBase = context.activeWorkspace.widgetsByRegion.main.length + context.activeWorkspace.widgetsByRegion.secondary.length + 10
-      const widget =
-        appendWidgetType === 'gantt'
-          ? createRequirementGanttWidget(data.ganttItems, orderBase)
-          : appendWidgetType === 'kanban'
-            ? createRequirementKanbanWidget(data.items, orderBase)
-            : appendWidgetType === 'tree'
-              ? createRequirementTreeWidget(data.treeItems, orderBase)
-              : createRequirementChartWidget(data.chartItems, orderBase)
+  const activeGridWidget = context.activeWorkspace?.widgetsByRegion.main.find(
+    (widget) => widget.protocol?.rendererType === 'data-grid/v1',
+  )
+
+  if (activeGridWidget && context.activeWorkspace) {
+    const catalog = await toolRegistry.getWorkbenchCatalog()
+    const blockDefinition = blockRegistry.getByWidget(catalog, activeGridWidget)
+    if (blockDefinition && isColumnFollowup(normalized)) {
+      const resolution = await resolveWorkbenchQuery({
+        catalog,
+        input: normalized,
+        context: {
+          widgetId: activeGridWidget.id,
+          workspaceId: context.activeWorkspace.id,
+          querySchemaId: activeGridWidget.protocol?.querySchemaId,
+          visibleFieldKeys: visibleFieldKeysFromWidget(activeGridWidget),
+        },
+        blockDefinition,
+        queryFn: toolRegistry.queryWorkbench,
+      })
+      const workspaceLabel = activeGridLabel(context.activeWorkspace)
+      if (!resolution.ok) {
+        return {
+          reply: `我这次没能把${workspaceLabel}解析成可执行查询，所以没有把空容器更新到工作台。`,
+          intent: 'followup_query',
+          planSteps: [
+            { id: makeId('plan'), title: '复用 protocol slice', status: 'done' },
+            { id: makeId('plan'), title: '尝试重建并解析查询', status: 'done' },
+          ],
+          traces: [trace(context.conversationId, 'protocol 查询未解析成功', resolution.errorMessage, 'warning')],
+        }
+      }
 
       return {
-        reply:
-          appendWidgetType === 'gantt'
-            ? '我已经在当前需求池下面追加了甘特图视图。'
-            : appendWidgetType === 'kanban'
-              ? '我已经在当前需求池下面追加了看板视图。'
-              : appendWidgetType === 'tree'
-                ? '我已经在当前需求池下面追加了树形列表视图。'
-                : '我已经在当前需求池下面追加了数据报表视图。',
+        reply: `我已经按${workspaceLabel}上下文重建合法查询，并把你要的新列加进表格了。`,
         intent: 'followup_query',
         planSteps: [
-          { id: makeId('plan'), title: '复用需求池上下文', status: 'done' },
-          { id: makeId('plan'), title: '增量追加需求池切片', status: 'done' },
+          { id: makeId('plan'), title: '复用 protocol slice', status: 'done' },
+          { id: makeId('plan'), title: '按 catalog 重建 query schema', status: 'done' },
         ],
-        traces: [trace(context.conversationId, '追加需求池视图', `已追加 ${appendWidgetType} 切片`, 'success')],
+        traces: [trace(context.conversationId, '重建 protocol data-grid 查询', `已基于 catalog 与 querySchemaId 刷新 ${workspaceLabel}`, 'success')],
         patches: [
           {
-            op: 'appendRegionWidget',
+            op: 'replaceWidget',
             workspaceId: context.activeWorkspace.id,
-            region: appendWidgetType === 'chart' ? 'secondary' : 'main',
-            widget,
+            widgetId: activeGridWidget.id,
+            widget: {
+              ...activeGridWidget,
+              items: [],
+              protocol: {
+                ...activeGridWidget.protocol,
+                querySchemaId: resolution.slicePayload.meta?.querySchemaId,
+                slicePayload: resolution.slicePayload,
+              },
+              legacy: { ...(activeGridWidget.legacy ?? {}), querySchema: resolution.querySchema },
+            },
           },
         ],
       }
     }
   }
 
-  if (isRequirementIntent(normalized)) {
-    const data = await toolRegistry.requirementPool()
-    const initialWidget = resolveRequirementInitialWidget(normalized)
-    const workspace = createRequirementWorkspace({
+  if (isIntent(normalized)) {
+    const catalog = await toolRegistry.getWorkbenchCatalog()
+    const blockDefinition = blockRegistry.getByBlockType(catalog, GRID_BLOCK_KIND)
+    if (!blockDefinition) {
+      throw new Error(`${GRID_BLOCK_KIND} block definition is not registered`)
+    }
+    const resolution = await resolveWorkbenchQuery({
+      catalog,
+      input: normalized,
+      blockDefinition,
+      queryFn: toolRegistry.queryWorkbench,
+    })
+    if (!resolution.ok) {
+      return {
+        reply: '我这次没能解析出可执行查询，所以没有把空表挂到工作台。',
+        intent: 'query',
+        planSteps: [
+          { id: makeId('plan'), title: '获取 workbench catalog', status: 'done' },
+          { id: makeId('plan'), title: '解析并重试 query schema', status: 'done' },
+        ],
+        traces: [trace(context.conversationId, 'protocol 查询未解析成功', resolution.errorMessage, 'warning')],
+      }
+    }
+    const workspace = createWorkspace({
       conversationId: context.conversationId,
-      title: initialWidget === 'gantt' ? '需求池 · 甘特视图' : '需求池工作台',
-      items: data.items,
-      chartItems: data.chartItems,
-      initialWidget,
+      title: '需求池工作台',
+      items: [],
+      querySchema: resolution.querySchema,
+      slicePayload: resolution.slicePayload,
+      initialWidget: 'table',
       activity: [
-        activity('识别需求池查询意图', '准备读取本地需求池与项目数据', 'info'),
-        activity('编排需求池视图', `已生成 ${initialWidget} 切片`, 'success'),
+        activity('识别需求池查询意图', '准备读取 workbench catalog', 'info'),
+        activity('编排需求池 data-grid', '已生成 protocol-driven data-grid/v1 切片', 'success'),
       ],
     })
+    const rows = Array.isArray(resolution.slicePayload.data.rows) ? resolution.slicePayload.data.rows : []
 
     return {
-      reply:
-        initialWidget === 'gantt'
-          ? '我已经把需求池按甘特图方式展开，便于从时间维度看排期。'
-          : initialWidget === 'kanban'
-            ? '我已经把需求池按看板方式展开，便于按状态查看推进情况。'
-            : initialWidget === 'tree'
-              ? '我已经把需求池按树形列表展开，便于查看父子需求关系。'
-              : initialWidget === 'chart'
-                ? '我已经把需求池的状态分布整理成数据报表。'
-                : '我已经展示需求池列表，你可以继续让我追加甘特图、看板、树形列表或数据报表。',
+      reply: '我已经用 protocol data-grid 展示需求池。你可以继续说“加一列负责人邮箱”之类的 follow-up。',
       intent: 'query',
       planSteps: [
-        { id: makeId('plan'), title: '查询需求池数据', status: 'done' },
-        { id: makeId('plan'), title: '生成需求池工作台', status: 'done' },
+        { id: makeId('plan'), title: '获取 workbench catalog', status: 'done' },
+        { id: makeId('plan'), title: '生成 query schema', status: 'done' },
+        { id: makeId('plan'), title: '渲染 protocol data-grid workspace', status: 'done' },
       ],
-      traces: [trace(context.conversationId, '需求池查询完成', `已生成 ${initialWidget} 工作台`, 'success')],
+      traces: [trace(context.conversationId, '需求池查询完成', '已生成 protocol-driven data-grid', 'success')],
       workspace,
       anchors: [
         buildAnchor({
           conversationId: context.conversationId,
           workspaceId: workspace.id,
-          domain: 'requirement',
-          entityIds: data.items.map((item) => item.id),
+          domain: PRIMARY_DOMAIN,
+          entityIds: rows
+            .map((row) => (row && typeof row === 'object' && 'id' in row ? String(row.id) : ''))
+            .filter(Boolean),
+        }),
+      ],
+    }
+  }
+
+  const entityIntent = resolveQueryEntityIntent(normalized)
+  if (entityIntent) {
+    const catalog = await toolRegistry.getWorkbenchCatalog()
+    const blockDescriptor = catalog.blocks.find(
+      (item) => item.entity === entityIntent.entity && item.rendererType === 'data-grid/v1',
+    )
+    if (!blockDescriptor) {
+      throw new Error(`data-grid block for ${entityIntent.entity} is not registered`)
+    }
+    const blockDefinition = blockRegistry.getByBlockType(catalog, blockDescriptor.blockType)
+    if (!blockDefinition) {
+      throw new Error(`${blockDescriptor.blockType} block definition is not registered`)
+    }
+    const resolution = await resolveWorkbenchQuery({
+      catalog,
+      input: normalized,
+      blockDefinition,
+      queryFn: toolRegistry.queryWorkbench,
+    })
+    if (!resolution.ok) {
+      return {
+        reply: `我这次没能解析出${entityIntent.replyName}的可执行查询，所以没有把空容器挂到工作台。`,
+        intent: 'query',
+        planSteps: [
+          { id: makeId('plan'), title: '获取 workbench catalog', status: 'done' },
+          { id: makeId('plan'), title: `解析并重试 ${entityIntent.entity} query schema`, status: 'done' },
+        ],
+        traces: [trace(context.conversationId, `${entityIntent.replyName}查询未解析成功`, resolution.errorMessage, 'warning')],
+      }
+    }
+    const workspace = createProtocolDataGridWorkspace({
+      conversationId: context.conversationId,
+      domain: entityIntent.entity,
+      title: entityIntent.title,
+      blockType: blockDescriptor.blockType,
+      dataShape: blockDescriptor.dataShape,
+      querySchema: resolution.querySchema,
+      slicePayload: resolution.slicePayload,
+      activity: [
+        activity(`识别${entityIntent.replyName}查询意图`, `定位到 ${entityIntent.entity} protocol query`, 'info'),
+        activity('编排 protocol data-grid', `已生成 ${blockDescriptor.dataShape} 切片`, 'success'),
+      ],
+    })
+    const rows = Array.isArray(resolution.slicePayload.data.rows) ? resolution.slicePayload.data.rows : []
+
+    return {
+      reply: `我已经用 protocol data-grid 展示${entityIntent.replyName}。你可以继续让我加列、排序或筛选。`,
+      intent: 'query',
+      planSteps: [
+        { id: makeId('plan'), title: '获取 workbench catalog', status: 'done' },
+        { id: makeId('plan'), title: `生成 ${entityIntent.entity} query schema`, status: 'done' },
+        { id: makeId('plan'), title: '渲染 protocol data-grid workspace', status: 'done' },
+      ],
+      traces: [trace(context.conversationId, `${entityIntent.replyName}查询完成`, `已生成 ${entityIntent.entity} protocol data-grid`, 'success')],
+      workspace,
+      anchors: [
+        buildAnchor({
+          conversationId: context.conversationId,
+          workspaceId: workspace.id,
+          domain: entityIntent.entity,
+          entityIds: rows
+            .map((row) => (row && typeof row === 'object' && 'id' in row ? String(row.id) : ''))
+            .filter(Boolean),
         }),
       ],
     }

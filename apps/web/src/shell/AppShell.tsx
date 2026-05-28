@@ -23,6 +23,10 @@ import { createTurnRenderContract } from '../workspace/turnRender'
 import { GlobalNavigation } from '../layout/GlobalNavigation'
 import { MyWorkbenchView } from '../workspace/MyWorkbenchView'
 import { usePersonalWorkbenchStore } from '../store/personalWorkbenchStore'
+import { blockRegistry } from '../blocks/registry'
+import type { BlockAction, QuerySchema } from '../shared/protocols'
+import { pmoApi } from '../api/pmoApi'
+import { resolveWorkbenchQuery } from '../workbench/queryResolver'
 
 interface AppShellProps {
   routeConversationId?: string
@@ -50,11 +54,8 @@ export const AppShell = ({ routeConversationId, onConversationRouteChange }: App
   const setConversationWorkspaces = useWorkspaceStore((state) => state.setConversationWorkspaces)
   const upsertWorkspace = useWorkspaceStore((state) => state.upsertWorkspace)
   const applyPatches = useWorkspaceStore((state) => state.applyPatches)
-  const duplicateWidget = useWorkspaceStore((state) => state.duplicateWidget)
-  const removeWidget = useWorkspaceStore((state) => state.removeWidget)
+  const applyRefreshPolicy = useWorkspaceStore((state) => state.applyRefreshPolicy)
   const updateWidget = useWorkspaceStore((state) => state.updateWidget)
-  const reorderWidget = useWorkspaceStore((state) => state.reorderWidget)
-  const moveWidgetToIndex = useWorkspaceStore((state) => state.moveWidgetToIndex)
   const uiByConversation = useCanvasStore((state) => state.uiByConversation)
   const ensureConversationUi = useCanvasStore((state) => state.ensureConversationUi)
   const setStage = useCanvasStore((state) => state.setStage)
@@ -79,34 +80,60 @@ export const AppShell = ({ routeConversationId, onConversationRouteChange }: App
       return
     }
     bootstrappedRef.current = true
+    let disposed = false
 
     const bootstrap = async () => {
       await ensureLocalState()
+      if (disposed) {
+        return
+      }
       const conversationList = await conversationRepository.list()
+      if (disposed) {
+        return
+      }
       setConversations(conversationList)
       if (conversationList[0]?.id) {
         setActiveConversation(conversationList[0].id)
       }
       for (const conversation of conversationList) {
         const messageRows = await db.messages.where('conversationId').equals(conversation.id).sortBy('createdAt')
+        if (disposed) {
+          return
+        }
         setMessages(conversation.id, messageRows)
         const workspaceRows = await db.workspaces
           .where('conversationId')
           .equals(conversation.id)
           .sortBy('updatedAt')
+        if (disposed) {
+          return
+        }
         setConversationWorkspaces(conversation.id, workspaceRows)
         const traceRows = await db.traces.where('conversationId').equals(conversation.id).sortBy('createdAt')
+        if (disposed) {
+          return
+        }
         addTraces(conversation.id, traceRows)
         const approval = await db.approvals.where('conversationId').equals(conversation.id).first()
+        if (disposed) {
+          return
+        }
         setPendingApproval(conversation.id, approval ?? null)
         ensureConversationUi(conversation.id)
       }
       const personalWorkbenchRows = await db.personalWorkbenches.orderBy('updatedAt').reverse().sortBy('updatedAt')
+      if (disposed) {
+        return
+      }
       setPersonalSnapshots(personalWorkbenchRows)
       setBooting(false)
     }
 
     void bootstrap()
+
+    return () => {
+      disposed = true
+    }
   }, [
     addTraces,
     ensureConversationUi,
@@ -115,6 +142,7 @@ export const AppShell = ({ routeConversationId, onConversationRouteChange }: App
     setMessages,
     setPendingApproval,
     setPersonalSnapshots,
+    setActiveConversation,
   ])
 
   useEffect(() => {
@@ -391,6 +419,85 @@ export const AppShell = ({ routeConversationId, onConversationRouteChange }: App
     await persistCurrentConversationWorkspaces(activeConversationId)
   }
 
+  const handleBlockAction = async (action: BlockAction) => {
+    if (!activeWorkspace || !activeConversationId) return
+    const widget = Object.values(activeWorkspace.widgetsByRegion)
+      .flat()
+      .find((item) => item.id === action.widgetId)
+
+    try {
+      const catalog = await pmoApi.getWorkbenchCatalog()
+      const blockDefinition = blockRegistry.getByWidget(catalog, widget)
+      if (!widget || !blockDefinition) {
+        return
+      }
+      const delta = blockDefinition.buildDelta({
+        action,
+        catalog,
+        context: {
+          widget,
+          workspaceId: activeWorkspace.id,
+          querySchemaId: widget.protocol?.querySchemaId,
+        },
+      })
+      if (!delta) {
+        return
+      }
+
+      const preview = await pmoApi.previewWorkbenchDelta({ delta })
+      const execute = await pmoApi.executeWorkbenchDelta({
+        delta,
+        previewToken: preview.previewToken,
+        idempotencyKey: `${action.widgetId}:${delta.target.ids.join(',')}:${Date.now()}`,
+      })
+
+      if (execute.refreshPolicy.mode === 'replace_slice' && execute.refreshPolicy.slicePayload) {
+        applyRefreshPolicy(execute.refreshPolicy)
+        await persistCurrentConversationWorkspaces(activeConversationId)
+        return
+      }
+
+      if (execute.refreshPolicy.mode === 'requery') {
+        const nextQuerySchema = (widget.legacy?.querySchema as QuerySchema | undefined) ?? undefined
+        if (!nextQuerySchema) {
+          throw new Error('active protocol widget is missing querySchema context for requery')
+        }
+        const resolution = await resolveWorkbenchQuery({
+          catalog,
+          blockDefinition,
+          input: '',
+          candidateSchema: {
+            ...nextQuerySchema,
+            id: execute.refreshPolicy.querySchemaId ?? nextQuerySchema.id,
+          },
+          context: {
+            widgetId: widget.id,
+            workspaceId: activeWorkspace.id,
+            querySchemaId: execute.refreshPolicy.querySchemaId ?? nextQuerySchema.id,
+            visibleFieldKeys: (nextQuerySchema.fields ?? []).map((field) => field.key),
+          },
+          queryFn: pmoApi.queryWorkbench,
+        })
+        if (!resolution.ok) {
+          throw new Error('协议 requery 未解析成功，已保留原有工作台数据')
+        }
+        applyRefreshPolicy(
+          {
+            ...execute.refreshPolicy,
+            slicePayload: resolution.slicePayload,
+          },
+          {
+            slicePayload: resolution.slicePayload,
+            querySchema: resolution.querySchema,
+          },
+        )
+        await persistCurrentConversationWorkspaces(activeConversationId)
+      }
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '协议写入失败')
+    }
+  }
+
   const handleSaveToMyWorkbench = async () => {
     if (!activeWorkspace) {
       message.warning('当前没有可保存的工作台')
@@ -533,6 +640,7 @@ export const AppShell = ({ routeConversationId, onConversationRouteChange }: App
                         updateWidget(activeWorkspace.id, widgetId, () => nextWidget),
                       )
                     }
+                    onBlockAction={(action) => void handleBlockAction(action)}
                   />
                 </div>
               ) : null}

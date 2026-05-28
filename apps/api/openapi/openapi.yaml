@@ -120,46 +120,76 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/MilestoneListItem'
-  /api/requirements:
+  /api/workbench/catalog:
     get:
-      operationId: getRequirementPool
+      operationId: getWorkbenchCatalog
       responses:
         '200':
-          description: Requirement pool
+          description: Workbench field, renderer, and command catalog
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RequirementPoolTableResponse'
-  /api/requirements/views/gantt:
-    get:
-      operationId: getRequirementGantt
+                $ref: '#/components/schemas/WorkbenchCatalogResponse'
+  /api/workbench/query:
+    post:
+      operationId: postWorkbenchQuery
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuerySchema'
       responses:
         '200':
-          description: Requirement gantt view
+          description: Renderer payload for a legal workbench query
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GanttItemsResponse'
-  /api/requirements/views/tree:
-    get:
-      operationId: getRequirementTree
+                $ref: '#/components/schemas/SlicePayload'
+  /api/workbench/delta/preview:
+    post:
+      operationId: postWorkbenchDeltaPreview
+      parameters:
+        - in: header
+          name: X-Demo-Actor-Id
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MutationPreviewRequest'
       responses:
         '200':
-          description: Requirement tree view
+          description: Delta preview response
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TreeItemsResponse'
-  /api/requirements/views/chart:
-    get:
-      operationId: getRequirementChart
+                $ref: '#/components/schemas/MutationPreviewResponse'
+  /api/workbench/delta/execute:
+    post:
+      operationId: postWorkbenchDeltaExecute
+      parameters:
+        - in: header
+          name: X-Demo-Actor-Id
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MutationExecuteRequest'
       responses:
         '200':
-          description: Requirement chart view
+          description: Mutation execution result
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ChartItemsResponse'
+                $ref: '#/components/schemas/MutationResult'
   /api/revenue/summary:
     get:
       operationId: getRevenueSummary
@@ -379,42 +409,611 @@ components:
           type: integer
         category:
           type: string
-    RequirementPoolTableResponse:
+    QueryField:
       type: object
-      required: [items, kanbanItems]
+      required: [key]
       properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/RequirementListItem'
-        kanbanItems:
-          type: array
-          items:
-            $ref: '#/components/schemas/RequirementListItem'
-    GanttItemsResponse:
+        key:
+          type: string
+    QueryFilter:
       type: object
-      required: [items]
+      required: [field, op, value]
       properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/GanttTaskItem'
-    TreeItemsResponse:
+        field:
+          type: string
+        op:
+          type: string
+          enum: [eq, neq, contains, in, gte, lte, gt, lt]
+        value: {}
+    QuerySort:
       type: object
-      required: [items]
+      required: [field, direction]
       properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/TreeTableItem'
-    ChartItemsResponse:
+        field:
+          type: string
+        direction:
+          type: string
+          enum: [asc, desc]
+    QueryPagination:
       type: object
-      required: [items]
+      required: [page, pageSize]
       properties:
-        items:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+    QueryGroupBy:
+      type: object
+      required: [field]
+      properties:
+        field:
+          type: string
+    QueryMetric:
+      type: object
+      required: [type, as]
+      properties:
+        type:
+          type: string
+          enum: [count, sum, avg, min, max]
+        field:
+          type: string
+        as:
+          type: string
+    QueryRelation:
+      type: object
+      required: [key, fields]
+      properties:
+        key:
+          type: string
+        fields:
           type: array
           items:
-            $ref: '#/components/schemas/AnalyticChartDatum'
+            $ref: '#/components/schemas/QueryField'
+    QuerySchema:
+      type: object
+      required: [topic, entity, rendererType, dataShape, mode]
+      properties:
+        id:
+          type: string
+        topic:
+          type: string
+        entity:
+          type: string
+        rendererType:
+          type: string
+        dataShape:
+          type: string
+        mode:
+          type: string
+          enum: [record, aggregate]
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueryField'
+        filters:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueryFilter'
+        sort:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuerySort'
+        pagination:
+          $ref: '#/components/schemas/QueryPagination'
+        groupBy:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueryGroupBy'
+        metrics:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueryMetric'
+        relations:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueryRelation'
+    FieldOption:
+      type: object
+      required: [label, value]
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+    EditorDefinition:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [text, select, readonly]
+        placeholder:
+          type: string
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldOption'
+    FieldDefinition:
+      type: object
+      required:
+        [key, label, valueType, sourcePath, readable, writable, sortable, filterableOps, groupable, aggregatableMetrics, rendererTypes]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        valueType:
+          type: string
+        sourcePath:
+          type: string
+        readable:
+          type: boolean
+        writable:
+          type: boolean
+        sortable:
+          type: boolean
+        filterableOps:
+          type: array
+          items:
+            type: string
+        groupable:
+          type: boolean
+        aggregatableMetrics:
+          type: array
+          items:
+            type: string
+        rendererTypes:
+          type: array
+          items:
+            type: string
+        editor:
+          $ref: '#/components/schemas/EditorDefinition'
+        enumOptions:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldOption'
+        relationKey:
+          type: string
+    RendererDefinition:
+      type: object
+      required: [rendererType, dataShape, supportedEntities, requiredFieldSets, optionalFieldSets, supportedActions, capabilities]
+      properties:
+        rendererType:
+          type: string
+        dataShape:
+          type: string
+        supportedEntities:
+          type: array
+          items:
+            type: string
+        requiredFieldSets:
+          type: array
+          items:
+            type: array
+            items:
+              type: string
+        optionalFieldSets:
+          type: array
+          items:
+            type: array
+            items:
+              type: string
+        supportedActions:
+          type: array
+          items:
+            type: string
+        capabilities:
+          type: object
+          additionalProperties:
+            type: boolean
+    CommandDefinition:
+      type: object
+      required: [deltaType, entity, writableFields, requiredPermissions, requiresPreview, requiresApprovalRule, supportedRendererTypes]
+      properties:
+        deltaType:
+          type: string
+        entity:
+          type: string
+        writableFields:
+          type: array
+          items:
+            type: string
+        requiredPermissions:
+          type: array
+          items:
+            type: string
+        requiresPreview:
+          type: boolean
+        requiresApprovalRule:
+          type: boolean
+        supportedRendererTypes:
+          type: array
+          items:
+            type: string
+    BlockDefinitionDescriptor:
+      type: object
+      required: [blockType, rendererType, dataShape, entity, supportedActions, capabilities]
+      properties:
+        blockType:
+          type: string
+        rendererType:
+          type: string
+        dataShape:
+          type: string
+        entity:
+          type: string
+        supportedActions:
+          type: array
+          items:
+            type: string
+        capabilities:
+          type: object
+          additionalProperties:
+            type: boolean
+    WorkbenchCatalogEntity:
+      type: object
+      required: [topic, entity, blockTypes]
+      properties:
+        topic:
+          type: string
+        entity:
+          type: string
+        blockTypes:
+          type: array
+          items:
+            type: string
+    WorkbenchCatalogResponse:
+      type: object
+      required: [entities, fields, renderers, commands, blocks]
+      properties:
+        entities:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkbenchCatalogEntity'
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldDefinition'
+        renderers:
+          type: array
+          items:
+            $ref: '#/components/schemas/RendererDefinition'
+        commands:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommandDefinition'
+        blocks:
+          type: array
+          items:
+            $ref: '#/components/schemas/BlockDefinitionDescriptor'
+    DataGridColumnSchema:
+      type: object
+      required: [key, label, valueType, editable]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        valueType:
+          type: string
+        editable:
+          type: boolean
+        width:
+          type: integer
+        editor:
+          $ref: '#/components/schemas/EditorDefinition'
+    DataGridRow:
+      type: object
+      required: [id, values]
+      properties:
+        id:
+          type: string
+        version:
+          type: integer
+        values:
+          type: object
+          additionalProperties: true
+    SlicePayloadMeta:
+      type: object
+      properties:
+        querySchemaId:
+          type: string
+        entity:
+          type: string
+        totalCount:
+          type: integer
+    SlicePayload:
+      type: object
+      required: [rendererType, dataShape, schema, data, capabilities]
+      properties:
+        rendererType:
+          type: string
+        dataShape:
+          type: string
+        schema:
+          type: object
+          additionalProperties: true
+        data:
+          type: object
+          additionalProperties: true
+        capabilities:
+          type: object
+          additionalProperties:
+            type: boolean
+        meta:
+          $ref: '#/components/schemas/SlicePayloadMeta'
+    DataGridSlicePayload:
+      allOf:
+        - $ref: '#/components/schemas/SlicePayload'
+        - type: object
+          properties:
+            rendererType:
+              type: string
+              enum: [data-grid/v1]
+            dataShape:
+              type: string
+              enum: [requirement-records]
+            schema:
+              type: object
+              required: [columns]
+              properties:
+                columns:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/DataGridColumnSchema'
+            data:
+              type: object
+              required: [rows]
+              properties:
+                rows:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/DataGridRow'
+    BlockActionTarget:
+      type: object
+      required: [entity]
+      properties:
+        entity:
+          type: string
+        id:
+          type: string
+        ids:
+          type: array
+          items:
+            type: string
+        field:
+          type: string
+    BlockAction:
+      type: object
+      required: [actionType, rendererType, dataShape, widgetId, target, payload]
+      properties:
+        actionType:
+          type: string
+        rendererType:
+          type: string
+        dataShape:
+          type: string
+        widgetId:
+          type: string
+        workspaceId:
+          type: string
+        target:
+          $ref: '#/components/schemas/BlockActionTarget'
+        payload:
+          type: object
+          additionalProperties: true
+    MutationDeltaConcurrency:
+      type: object
+      required: [targetVersions, policy]
+      properties:
+        targetVersions:
+          type: object
+          additionalProperties:
+            type: integer
+        policy:
+          type: string
+          enum: [reject_on_conflict]
+    MutationDeltaContext:
+      type: object
+      required: [topic, rendererType, dataShape]
+      properties:
+        topic:
+          type: string
+        rendererType:
+          type: string
+        dataShape:
+          type: string
+        widgetId:
+          type: string
+        workspaceId:
+          type: string
+        querySchemaId:
+          type: string
+    MutationDeltaTarget:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+    MutationDelta:
+      type: object
+      required: [deltaType, entity, target, changes, context]
+      properties:
+        requestId:
+          type: string
+        deltaType:
+          type: string
+        entity:
+          type: string
+        target:
+          $ref: '#/components/schemas/MutationDeltaTarget'
+        changes:
+          type: object
+          additionalProperties: true
+        concurrency:
+          $ref: '#/components/schemas/MutationDeltaConcurrency'
+        context:
+          $ref: '#/components/schemas/MutationDeltaContext'
+    CommandPreviewChange:
+      type: object
+      required: [field, before, after]
+      properties:
+        field:
+          type: string
+        before: {}
+        after: {}
+    CommandPreview:
+      type: object
+      required: [deltaType, entity, targetIds, summary, changes]
+      properties:
+        deltaType:
+          type: string
+        entity:
+          type: string
+        targetIds:
+          type: array
+          items:
+            type: string
+        summary:
+          type: string
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/CommandPreviewChange'
+    WorkspacePatchOperation:
+      oneOf:
+        - type: object
+          required: [op, workspaceId, widgetId, widget]
+          properties:
+            op:
+              type: string
+              enum: [replaceWidget]
+            workspaceId:
+              type: string
+            widgetId:
+              type: string
+            widget:
+              type: object
+              additionalProperties: true
+        - type: object
+          required: [op, workspaceId, widgetId, items]
+          properties:
+            op:
+              type: string
+              enum: [appendWidgetItems]
+            workspaceId:
+              type: string
+            widgetId:
+              type: string
+            items:
+              type: array
+              items: {}
+        - type: object
+          required: [op, workspaceId, region, widget]
+          properties:
+            op:
+              type: string
+              enum: [appendRegionWidget]
+            workspaceId:
+              type: string
+            region:
+              type: string
+            widget:
+              type: object
+              additionalProperties: true
+        - type: object
+          required: [op, workspaceId, widgetId]
+          properties:
+            op:
+              type: string
+              enum: [removeWidget]
+            workspaceId:
+              type: string
+            widgetId:
+              type: string
+        - type: object
+          required: [op, workspaceId, meta]
+          properties:
+            op:
+              type: string
+              enum: [updateWorkspaceMeta]
+            workspaceId:
+              type: string
+            meta:
+              type: object
+              additionalProperties:
+                type: string
+    WorkspacePatch:
+      type: object
+      required: [patches]
+      properties:
+        patches:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkspacePatchOperation'
+    WorkspaceRefreshPolicy:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          enum: [none, replace_slice, requery]
+        querySchemaId:
+          type: string
+        widgetId:
+          type: string
+        workspaceId:
+          type: string
+        slicePayload:
+          $ref: '#/components/schemas/SlicePayload'
+    MutationPreviewRequest:
+      type: object
+      required: [delta]
+      properties:
+        delta:
+          $ref: '#/components/schemas/MutationDelta'
+    MutationPreviewResponse:
+      type: object
+      required: [previewToken, commandPreview, affectedVersions, requiresApproval]
+      properties:
+        previewToken:
+          type: string
+        commandPreview:
+          $ref: '#/components/schemas/CommandPreview'
+        affectedVersions:
+          type: object
+          additionalProperties:
+            type: integer
+        requiresApproval:
+          type: boolean
+        workspacePatchPlan:
+          $ref: '#/components/schemas/WorkspacePatch'
+    MutationExecuteRequest:
+      type: object
+      required: [delta, previewToken, idempotencyKey]
+      properties:
+        delta:
+          $ref: '#/components/schemas/MutationDelta'
+        previewToken:
+          type: string
+        idempotencyKey:
+          type: string
+    MutationResult:
+      type: object
+      required: [commandPreview, refreshPolicy, affectedVersions]
+      properties:
+        commandPreview:
+          $ref: '#/components/schemas/CommandPreview'
+        workspacePatch:
+          $ref: '#/components/schemas/WorkspacePatch'
+        refreshPolicy:
+          $ref: '#/components/schemas/WorkspaceRefreshPolicy'
+        affectedVersions:
+          type: object
+          additionalProperties:
+            type: integer
     RevenueSummaryResponse:
       type: object
       required: [orgName, points, latestRevenue, latestTarget, yoy, relatedProjectIds]

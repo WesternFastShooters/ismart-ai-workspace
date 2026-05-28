@@ -15,6 +15,8 @@ type stubPortfolioRepository struct {
 	requirements []domain.RequirementEntity
 	tasks        []domain.TaskEntity
 	milestones   []domain.MilestoneEntity
+	risks        []domain.RiskEntity
+	issues       []domain.IssueEntity
 }
 
 func (s *stubPortfolioRepository) ListProjects(context.Context) ([]domain.ProjectEntity, error) {
@@ -41,6 +43,14 @@ func (s *stubPortfolioRepository) ListMilestones(context.Context) ([]domain.Mile
 	return s.milestones, nil
 }
 
+func (s *stubPortfolioRepository) ListRisks(context.Context) ([]domain.RiskEntity, error) {
+	return s.risks, nil
+}
+
+func (s *stubPortfolioRepository) ListIssues(context.Context) ([]domain.IssueEntity, error) {
+	return s.issues, nil
+}
+
 func TestPortfolioQueriesShapeDashboardAndLists(t *testing.T) {
 	repo := &stubPortfolioRepository{
 		projects:     []domain.ProjectEntity{{ID: "p1", OrgName: "钱包科技", Name: "钱包增长项目", OwnerID: "u1", StartDate: "2026-01-01", EndDate: "2026-12-31", Status: "healthy"}},
@@ -49,6 +59,8 @@ func TestPortfolioQueriesShapeDashboardAndLists(t *testing.T) {
 		requirements: []domain.RequirementEntity{{ID: "r1", ProjectID: "p1"}},
 		tasks:        []domain.TaskEntity{{ID: "t1", Title: "任务一", Status: "in_progress", Priority: "P1", AssigneeID: "u1", ProjectID: "p1", StartDate: "2026-05-01", DueDate: "2026-05-10", Progress: 60}},
 		milestones:   []domain.MilestoneEntity{{ID: "m1", Title: "里程碑一", Description: "描述", Status: "at_risk", OwnerID: "u1", ProjectID: "p1", DueDate: "2026-05-15", Progress: 40, Order: 1}},
+		risks:        []domain.RiskEntity{{ID: "rk1", Title: "接口变更风险", Category: "integration", Level: "high", Status: "open", OwnerID: "u1", ProjectID: "p1", Probability: 80, Impact: 90, DueDate: "2026-05-12"}},
+		issues:       []domain.IssueEntity{{ID: "is1", Title: "联调问题", Description: "描述", Severity: "high", Status: "open", OwnerID: "u1", ProjectID: "p1", IdentifiedAt: "2026-05-11", RootCause: "字段未对齐"}},
 	}
 
 	svc := NewPortfolioService(repo)
@@ -68,6 +80,22 @@ func TestPortfolioQueriesShapeDashboardAndLists(t *testing.T) {
 	}
 	if len(milestones) != 1 || milestones[0].OwnerName != "张三" {
 		t.Fatalf("unexpected milestones payload: %+v", milestones)
+	}
+
+	risks, err := svc.QueryRisks(context.Background())
+	if err != nil {
+		t.Fatalf("QueryRisks returned error: %v", err)
+	}
+	if len(risks) != 1 || risks[0].OwnerName != "张三" || risks[0].ProjectName != "钱包增长项目" {
+		t.Fatalf("unexpected risks payload: %+v", risks)
+	}
+
+	issues, err := svc.QueryIssues(context.Background())
+	if err != nil {
+		t.Fatalf("QueryIssues returned error: %v", err)
+	}
+	if len(issues) != 1 || issues[0].OwnerName != "张三" || issues[0].ProjectName != "钱包增长项目" {
+		t.Fatalf("unexpected issues payload: %+v", issues)
 	}
 
 	dashboard, err := svc.QueryProjectDashboard(context.Background())

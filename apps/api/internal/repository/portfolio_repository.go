@@ -13,4 +13,6 @@ type PortfolioRepository interface {
 	ListRequirements(ctx context.Context) ([]domain.RequirementEntity, error)
 	ListTasks(ctx context.Context) ([]domain.TaskEntity, error)
 	ListMilestones(ctx context.Context) ([]domain.MilestoneEntity, error)
+	ListRisks(ctx context.Context) ([]domain.RiskEntity, error)
+	ListIssues(ctx context.Context) ([]domain.IssueEntity, error)
 }

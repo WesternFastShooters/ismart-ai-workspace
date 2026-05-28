@@ -1,24 +1,25 @@
 import type {
   BugQueryResponse,
-  ChartItemsResponse,
+  MutationExecuteRequest,
+  MutationPreviewRequest,
+  MutationPreviewResponse,
+  MutationResult,
   CreateBugRequest,
   CreateBugResponse,
-  GanttItemsResponse,
   KnowledgeSearchResponse,
   LlmChatMessage,
   LlmChatResponse,
   MilestoneListItem,
   MilestoneListResponse,
   ProjectDashboardResponse,
-  RelatedProjectRow,
+  QuerySchema,
   RelatedProjectsResponse,
-  RequirementPoolTableResponse,
+  SlicePayload,
   TaskListItem,
   TaskListResponse,
-  TreeItemsResponse,
   RevenueSummaryResponse,
+  WorkbenchCatalogResponse,
 } from '@ismart/shared/generated'
-import type { RequirementPoolResponse } from '@ismart/shared/protocols'
 import { apiRequest } from './client'
 
 const withQuery = (path: string, query: Record<string, string | undefined>) => {
@@ -39,23 +40,6 @@ export const pmoApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-
-  async queryRequirementPool(): Promise<RequirementPoolResponse> {
-    const [table, gantt, tree, chart] = await Promise.all([
-      apiRequest<RequirementPoolTableResponse>('/api/requirements'),
-      apiRequest<GanttItemsResponse>('/api/requirements/views/gantt'),
-      apiRequest<TreeItemsResponse>('/api/requirements/views/tree'),
-      apiRequest<ChartItemsResponse>('/api/requirements/views/chart'),
-    ])
-
-    return {
-      items: table.items,
-      kanbanItems: table.kanbanItems,
-      ganttItems: gantt.items,
-      treeItems: tree.items,
-      chartItems: chart.items,
-    }
-  },
 
   revenueSummary: (orgName: string) =>
     apiRequest<RevenueSummaryResponse>(withQuery('/api/revenue/summary', { orgName })),
@@ -82,5 +66,27 @@ export const pmoApi = {
         messages,
         temperature,
       }),
+    }),
+
+  getWorkbenchCatalog: () => apiRequest<WorkbenchCatalogResponse>('/api/workbench/catalog'),
+
+  queryWorkbench: (payload: QuerySchema) =>
+    apiRequest<SlicePayload>('/api/workbench/query', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  previewWorkbenchDelta: (payload: MutationPreviewRequest, actorId = 'user_zhangsan') =>
+    apiRequest<MutationPreviewResponse>('/api/workbench/delta/preview', {
+      method: 'POST',
+      headers: { 'X-Demo-Actor-Id': actorId },
+      body: JSON.stringify(payload),
+    }),
+
+  executeWorkbenchDelta: (payload: MutationExecuteRequest, actorId = 'user_zhangsan') =>
+    apiRequest<MutationResult>('/api/workbench/delta/execute', {
+      method: 'POST',
+      headers: { 'X-Demo-Actor-Id': actorId },
+      body: JSON.stringify(payload),
     }),
 }

@@ -10,7 +10,12 @@ export default defineConfig({
     setupFiles: './src/test/setup.ts',
     testTimeout: 60000,
     fileParallelism: false,
-    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    include: [
+      'src/**/*.test.ts',
+      'src/**/*.test.tsx',
+      'tests/integration/**/*.test.ts',
+      'tests/integration/**/*.test.tsx',
+    ],
     exclude: ['tests/e2e/**'],
   },
 })

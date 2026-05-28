@@ -3,7 +3,6 @@ package seed
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -75,141 +74,388 @@ func buildDemoDataset() (*demoDataset, error) {
 	}, nil
 }
 
+func (d *demoDataset) insertOrganizations(ctx context.Context, tx *sql.Tx) error {
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO organization (id, code, name, short_name) VALUES (?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+
+	seen := map[string]struct{}{}
+	for _, pmo_project := range d.projects {
+		if _, ok := seen[pmo_project.OrgName]; ok {
+			continue
+		}
+		seen[pmo_project.OrgName] = struct{}{}
+		orgID := organizationIDForName(pmo_project.OrgName)
+		if _, err := stmt.ExecContext(ctx, orgID, organizationCodeForName(pmo_project.OrgName), pmo_project.OrgName, shortOrgName(pmo_project.OrgName)); err != nil {
+			return fmt.Errorf("insert organization %s: %w", orgID, err)
+		}
+	}
+	return nil
+}
+
+func (d *demoDataset) insertDepartments(ctx context.Context, tx *sql.Tx) error {
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO department (id, organization_id, code, name) VALUES (?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+
+	for _, orgName := range sortedOrganizationNames(d.projects) {
+		orgID := organizationIDForName(orgName)
+		depts := []struct {
+			ID   string
+			Code string
+			Name string
+		}{
+			{ID: orgID + "_pmo", Code: "PMO", Name: "PMO办公室"},
+			{ID: orgID + "_biz", Code: "BIZ", Name: "业务管理部"},
+			{ID: orgID + "_rnd", Code: "RND", Name: "研发交付部"},
+		}
+		for _, dept := range depts {
+			if _, err := stmt.ExecContext(ctx, dept.ID, orgID, dept.Code, dept.Name); err != nil {
+				return fmt.Errorf("insert department %s: %w", dept.ID, err)
+			}
+		}
+	}
+	return nil
+}
+
 func (d *demoDataset) insertUsers(ctx context.Context, tx *sql.Tx) error {
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO User (id, name, title) VALUES (?, ?, ?)`)
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO user_account (id, username, email, password_hash, display_name, job_title, status) VALUES (?, ?, ?, ?, ?, ?, 'active')`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 
 	for _, user := range d.users {
-		if _, err := stmt.ExecContext(ctx, user.ID, user.Name, user.Title); err != nil {
+		if _, err := stmt.ExecContext(ctx, user.ID, usernameForUser(user), emailForUser(user), defaultPasswordHash(), user.Name, user.Title); err != nil {
 			return fmt.Errorf("insert user %s: %w", user.ID, err)
 		}
 	}
 	return nil
 }
 
-func (d *demoDataset) insertProjects(ctx context.Context, tx *sql.Tx) error {
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO Project (id, orgName, name, ownerId, startDate, endDate, status, relatedRevenue) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+func (d *demoDataset) insertRolesAndPermissions(ctx context.Context, tx *sql.Tx) error {
+	roleStmt, err := tx.PrepareContext(ctx, `INSERT INTO role (id, code, name, scope, description) VALUES (?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
-	defer stmt.Close()
+	defer roleStmt.Close()
 
-	for _, project := range d.projects {
+	permissionStmt, err := tx.PrepareContext(ctx, `INSERT INTO permission (id, code, name, resource, action, description) VALUES (?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer permissionStmt.Close()
+
+	userRoleStmt, err := tx.PrepareContext(ctx, `INSERT INTO user_role (id, user_id, role_id) VALUES (?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer userRoleStmt.Close()
+
+	rolePermissionStmt, err := tx.PrepareContext(ctx, `INSERT INTO role_permission (id, role_id, permission_id) VALUES (?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer rolePermissionStmt.Close()
+
+	roles := []struct {
+		ID, Code, Name, Scope, Description string
+	}{
+		{"role_pmo", "PMO", "PMO", "org", "组织级 PMO 治理角色"},
+		{"role_pm", "PM", "项目经理", "project", "项目计划与交付负责人"},
+		{"role_biz", "BIZ_OWNER", "业务负责人", "project", "业务目标 owner"},
+		{"role_rd", "RD_OWNER", "研发负责人", "project", "研发与交付 owner"},
+	}
+
+	permissions := []struct {
+		ID, Code, Name, Resource, Action, Description string
+	}{
+		{"perm_project_read", "project.read", "查看项目", "project", "read", "查看项目与组合数据"},
+		{"perm_project_write", "project.write", "编辑项目", "project", "write", "编辑项目主数据"},
+		{"perm_risk_manage", "risk.manage", "管理风险", "risk", "manage", "登记与关闭风险"},
+		{"perm_approval_operate", "approval.operate", "处理审批", "approval", "operate", "发起与处理审批"},
+	}
+
+	for _, role := range roles {
+		if _, err := roleStmt.ExecContext(ctx, role.ID, role.Code, role.Name, role.Scope, role.Description); err != nil {
+			return fmt.Errorf("insert role %s: %w", role.ID, err)
+		}
+	}
+	for _, permission := range permissions {
+		if _, err := permissionStmt.ExecContext(ctx, permission.ID, permission.Code, permission.Name, permission.Resource, permission.Action, permission.Description); err != nil {
+			return fmt.Errorf("insert permission %s: %w", permission.ID, err)
+		}
+	}
+
+	assignments := map[string]string{
+		"user_zhangsan": "role_pmo",
+		"user_lisi":     "role_pm",
+		"user_wangmin":  "role_biz",
+		"user_chenchen": "role_rd",
+	}
+	for userID, roleID := range assignments {
+		if _, err := userRoleStmt.ExecContext(ctx, "user_role_"+userID, userID, roleID); err != nil {
+			return fmt.Errorf("insert user_role for %s: %w", userID, err)
+		}
+	}
+	for _, role := range roles {
+		for _, permission := range permissions {
+			if _, err := rolePermissionStmt.ExecContext(ctx, "role_perm_"+role.ID+"_"+permission.ID, role.ID, permission.ID); err != nil {
+				return fmt.Errorf("insert role_permission %s/%s: %w", role.ID, permission.ID, err)
+			}
+		}
+	}
+	return nil
+}
+
+func (d *demoDataset) insertPortfolios(ctx context.Context, tx *sql.Tx) error {
+	portfolioStmt, err := tx.PrepareContext(ctx, `INSERT INTO portfolio (id, organization_id, code, name, owner_id, priority, status, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer portfolioStmt.Close()
+
+	programStmt, err := tx.PrepareContext(ctx, `INSERT INTO program (id, organization_id, portfolio_id, code, name, manager_id, status, start_date, planned_end_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer programStmt.Close()
+
+	for _, orgName := range sortedOrganizationNames(d.projects) {
+		orgID := organizationIDForName(orgName)
+		portfolioID := "portfolio_" + orgID
+		if _, err := portfolioStmt.ExecContext(ctx, portfolioID, orgID, strings.ToUpper(orgID), orgName+"项目组合", "user_zhangsan", "high", "active", "按组织维度管理项目组合"); err != nil {
+			return fmt.Errorf("insert portfolio %s: %w", portfolioID, err)
+		}
+		programID := "program_" + orgID
+		if _, err := programStmt.ExecContext(ctx, programID, orgID, portfolioID, "PGM_"+strings.ToUpper(orgID), orgName+"重点项目群", "user_lisi", "active", "2026-01-01", "2026-12-31"); err != nil {
+			return fmt.Errorf("insert program %s: %w", programID, err)
+		}
+	}
+	return nil
+}
+
+func (d *demoDataset) insertProjects(ctx context.Context, tx *sql.Tx) error {
+	projectStmt, err := tx.PrepareContext(ctx, `INSERT INTO pmo_project (id, organization_id, portfolio_id, program_id, code, name, project_type, priority, manager_id, start_date, planned_end_date, status, health_status, budget_amount, is_revenue_related, description) VALUES (?, ?, ?, ?, ?, ?, 'delivery', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer projectStmt.Close()
+
+	memberStmt, err := tx.PrepareContext(ctx, `INSERT INTO project_member (id, project_id, user_id, role_id, responsibility, allocation_percent, joined_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer memberStmt.Close()
+
+	statusStmt, err := tx.PrepareContext(ctx, `INSERT INTO project_status_history (id, project_id, current_status, current_health_status, changed_by, changed_at, change_reason) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer statusStmt.Close()
+
+	for _, pmo_project := range d.projects {
+		orgID := organizationIDForName(pmo_project.OrgName)
+		portfolioID := "portfolio_" + orgID
+		programID := "program_" + orgID
 		relatedRevenue := 0
-		if project.RelatedRevenue {
+		if pmo_project.RelatedRevenue {
 			relatedRevenue = 1
 		}
-		if _, err := stmt.ExecContext(ctx, project.ID, project.OrgName, project.Name, project.OwnerID, project.StartDate, project.EndDate, project.Status, relatedRevenue); err != nil {
-			return fmt.Errorf("insert project %s: %w", project.ID, err)
+		if _, err := projectStmt.ExecContext(
+			ctx,
+			pmo_project.ID,
+			orgID,
+			portfolioID,
+			programID,
+			projectCode(pmo_project.ID),
+			pmo_project.Name,
+			projectPriority(pmo_project.Status),
+			pmo_project.OwnerID,
+			pmo_project.StartDate,
+			pmo_project.EndDate,
+			pmo_project.Status,
+			healthStatus(pmo_project.Status),
+			projectBudget(pmo_project),
+			relatedRevenue,
+			pmo_project.Name+" - PMO 演示项目",
+		); err != nil {
+			return fmt.Errorf("insert pmo_project %s: %w", pmo_project.ID, err)
+		}
+		if _, err := memberStmt.ExecContext(ctx, "project_member_"+pmo_project.ID+"_owner", pmo_project.ID, pmo_project.OwnerID, roleIDForTitle(findUserTitle(d.users, pmo_project.OwnerID)), "项目负责人", 100, pmo_project.StartDate); err != nil {
+			return fmt.Errorf("insert pmo_project member %s: %w", pmo_project.ID, err)
+		}
+		if _, err := statusStmt.ExecContext(ctx, "project_status_"+pmo_project.ID, pmo_project.ID, pmo_project.Status, healthStatus(pmo_project.Status), pmo_project.OwnerID, pmo_project.StartDate, "初始化导入"); err != nil {
+			return fmt.Errorf("insert pmo_project status %s: %w", pmo_project.ID, err)
 		}
 	}
 	return nil
 }
 
 func (d *demoDataset) insertBugs(ctx context.Context, tx *sql.Tx) error {
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO Bug (id, title, severity, status, assigneeId, projectId, createdAt, dueDate) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO pmo_bug (id, title, severity, status, assignee_id, project_id, created_at, due_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 
-	for _, bug := range d.bugs {
-		if _, err := stmt.ExecContext(ctx, bug.ID, bug.Title, bug.Severity, bug.Status, bug.AssigneeID, bug.ProjectID, bug.CreatedAt, bug.DueDate); err != nil {
-			return fmt.Errorf("insert bug %s: %w", bug.ID, err)
+	for _, pmo_bug := range d.bugs {
+		if _, err := stmt.ExecContext(ctx, pmo_bug.ID, pmo_bug.Title, pmo_bug.Severity, pmo_bug.Status, pmo_bug.AssigneeID, pmo_bug.ProjectID, pmo_bug.CreatedAt, pmo_bug.DueDate); err != nil {
+			return fmt.Errorf("insert pmo_bug %s: %w", pmo_bug.ID, err)
 		}
 	}
 	return nil
 }
 
 func (d *demoDataset) insertRequirements(ctx context.Context, tx *sql.Tx) error {
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO Requirement (id, title, priority, status, ownerId, projectId, startDate, endDate, progress, parentId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO pmo_requirement (id, title, priority, status, owner_id, project_id, planned_start_date, planned_end_date, progress, parent_requirement_id, source, business_value) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 
-	for _, requirement := range d.requirements {
+	for _, pmo_requirement := range d.requirements {
 		var parentID any
-		if requirement.ParentID != "" {
-			parentID = requirement.ParentID
+		if pmo_requirement.ParentID != "" {
+			parentID = pmo_requirement.ParentID
 		}
-		if _, err := stmt.ExecContext(ctx, requirement.ID, requirement.Title, requirement.Priority, requirement.Status, requirement.OwnerID, requirement.ProjectID, requirement.StartDate, requirement.EndDate, requirement.Progress, parentID); err != nil {
-			return fmt.Errorf("insert requirement %s: %w", requirement.ID, err)
+		if _, err := stmt.ExecContext(ctx, pmo_requirement.ID, pmo_requirement.Title, pmo_requirement.Priority, pmo_requirement.Status, pmo_requirement.OwnerID, pmo_requirement.ProjectID, pmo_requirement.StartDate, pmo_requirement.EndDate, pmo_requirement.Progress, parentID, "internal", "提升项目治理质量"); err != nil {
+			return fmt.Errorf("insert pmo_requirement %s: %w", pmo_requirement.ID, err)
 		}
 	}
 	return nil
 }
 
 func (d *demoDataset) insertTasks(ctx context.Context, tx *sql.Tx) error {
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO Task (id, title, status, priority, assigneeId, projectId, startDate, dueDate, progress, parentId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO pmo_task (id, title, status, priority, assignee_id, project_id, planned_start_date, planned_end_date, progress, parent_task_id, task_type, workload_hours, remaining_hours) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'execution', ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 
-	for _, task := range d.tasks {
+	for _, pmo_task := range d.tasks {
 		var parentID any
-		if task.ParentID != "" {
-			parentID = task.ParentID
+		if pmo_task.ParentID != "" {
+			parentID = pmo_task.ParentID
 		}
-		if _, err := stmt.ExecContext(ctx, task.ID, task.Title, task.Status, task.Priority, task.AssigneeID, task.ProjectID, task.StartDate, task.DueDate, task.Progress, parentID); err != nil {
-			return fmt.Errorf("insert task %s: %w", task.ID, err)
+		workload := maxInt(pmo_task.Progress/5, 8)
+		if _, err := stmt.ExecContext(ctx, pmo_task.ID, pmo_task.Title, pmo_task.Status, pmo_task.Priority, pmo_task.AssigneeID, pmo_task.ProjectID, pmo_task.StartDate, pmo_task.DueDate, pmo_task.Progress, parentID, workload, maxInt(0, workload-pmo_task.Progress/10)); err != nil {
+			return fmt.Errorf("insert pmo_task %s: %w", pmo_task.ID, err)
 		}
 	}
 	return nil
 }
 
 func (d *demoDataset) insertMilestones(ctx context.Context, tx *sql.Tx) error {
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO Milestone (id, title, description, status, ownerId, projectId, dueDate, progress, "order") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO pmo_milestone (id, title, description, status, owner_id, project_id, due_date, progress, display_order, acceptance_criteria) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 
-	for _, milestone := range d.milestones {
-		if _, err := stmt.ExecContext(ctx, milestone.ID, milestone.Title, milestone.Description, milestone.Status, milestone.OwnerID, milestone.ProjectID, milestone.DueDate, milestone.Progress, milestone.Order); err != nil {
-			return fmt.Errorf("insert milestone %s: %w", milestone.ID, err)
+	for _, pmo_milestone := range d.milestones {
+		if _, err := stmt.ExecContext(ctx, pmo_milestone.ID, pmo_milestone.Title, pmo_milestone.Description, pmo_milestone.Status, pmo_milestone.OwnerID, pmo_milestone.ProjectID, pmo_milestone.DueDate, pmo_milestone.Progress, pmo_milestone.Order, "按计划完成阶段验收"); err != nil {
+			return fmt.Errorf("insert pmo_milestone %s: %w", pmo_milestone.ID, err)
 		}
 	}
 	return nil
 }
 
 func (d *demoDataset) insertRevenueSnapshots(ctx context.Context, tx *sql.Tx) error {
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO RevenueSnapshot (id, orgName, month, revenue, target, yoy, relatedProjectIdsJson) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+	snapshotStmt, err := tx.PrepareContext(ctx, `INSERT INTO pmo_revenue_snapshot (id, organization_id, snapshot_month, revenue_amount, target_amount, yoy_rate) VALUES (?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
-	defer stmt.Close()
+	defer snapshotStmt.Close()
+
+	linkStmt, err := tx.PrepareContext(ctx, `INSERT INTO revenue_project_link (id, snapshot_id, project_id) VALUES (?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer linkStmt.Close()
 
 	for _, snapshot := range d.revenueSnapshots {
-		relatedProjectIDs, err := json.Marshal(snapshot.RelatedProjectIDs)
-		if err != nil {
-			return fmt.Errorf("marshal related project ids for %s: %w", snapshot.ID, err)
-		}
-		if _, err := stmt.ExecContext(ctx, snapshot.ID, snapshot.OrgName, snapshot.Month, snapshot.Revenue, snapshot.Target, snapshot.YoY, string(relatedProjectIDs)); err != nil {
+		orgID := organizationIDForName(snapshot.OrgName)
+		if _, err := snapshotStmt.ExecContext(ctx, snapshot.ID, orgID, snapshot.Month, snapshot.Revenue, snapshot.Target, snapshot.YoY); err != nil {
 			return fmt.Errorf("insert revenue snapshot %s: %w", snapshot.ID, err)
+		}
+		for index, projectID := range snapshot.RelatedProjectIDs {
+			linkID := fmt.Sprintf("rev_link_%s_%02d", snapshot.ID, index+1)
+			if _, err := linkStmt.ExecContext(ctx, linkID, snapshot.ID, projectID); err != nil {
+				return fmt.Errorf("insert revenue pmo_project link %s: %w", linkID, err)
+			}
 		}
 	}
 	return nil
 }
 
 func (d *demoDataset) insertKnowledgeDocs(ctx context.Context, tx *sql.Tx) error {
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO KnowledgeDoc (id, title, category, content, tagsJson, source) VALUES (?, ?, ?, ?, ?, ?)`)
+	docStmt, err := tx.PrepareContext(ctx, `INSERT INTO pmo_document (id, project_id, title, category, content, source, version_label, author_id) VALUES (?, ?, ?, ?, ?, ?, 'v1', ?)`)
 	if err != nil {
 		return err
 	}
-	defer stmt.Close()
+	defer docStmt.Close()
+
+	tagStmt, err := tx.PrepareContext(ctx, `INSERT OR IGNORE INTO tag (id, name) VALUES (?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer tagStmt.Close()
+
+	docTagStmt, err := tx.PrepareContext(ctx, `INSERT INTO document_tag (id, document_id, tag_id) VALUES (?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer docTagStmt.Close()
 
 	for _, doc := range d.knowledgeDocs {
-		tags, err := json.Marshal(doc.Tags)
-		if err != nil {
-			return fmt.Errorf("marshal tags for %s: %w", doc.ID, err)
-		}
-		if _, err := stmt.ExecContext(ctx, doc.ID, doc.Title, doc.Category, doc.Content, string(tags), doc.Source); err != nil {
+		projectID := pickKnowledgeProject(doc.Category)
+		if _, err := docStmt.ExecContext(ctx, doc.ID, projectID, doc.Title, doc.Category, doc.Content, doc.Source, "user_zhangsan"); err != nil {
 			return fmt.Errorf("insert knowledge doc %s: %w", doc.ID, err)
+		}
+		for index, tagName := range doc.Tags {
+			tagID := tagIDForName(tagName)
+			if _, err := tagStmt.ExecContext(ctx, tagID, tagName); err != nil {
+				return fmt.Errorf("insert tag %s: %w", tagID, err)
+			}
+			if _, err := docTagStmt.ExecContext(ctx, fmt.Sprintf("doc_tag_%s_%02d", doc.ID, index+1), doc.ID, tagID); err != nil {
+				return fmt.Errorf("insert document_tag %s/%s: %w", doc.ID, tagID, err)
+			}
+		}
+	}
+	return nil
+}
+
+func (d *demoDataset) insertGovernanceData(ctx context.Context, tx *sql.Tx) error {
+	statements := []string{
+		`INSERT INTO workflow_definition (id, code, name, entity_type, definition_json) VALUES ('wf_change', 'CHANGE_APPROVAL', '变更审批流', 'change_request', '{"steps":["pm","pmo"]}')`,
+		`INSERT INTO workflow_instance (id, workflow_definition_id, entity_type, entity_id, status, started_by, started_at) VALUES ('wfi_change_1', 'wf_change', 'change_request', 'cr_wallet_growth', 'running', 'user_lisi', '2026-05-10')`,
+		`INSERT INTO approval_instance (id, workflow_instance_id, entity_type, entity_id, requester_id, status, requested_at) VALUES ('appr_1', 'wfi_change_1', 'change_request', 'cr_wallet_growth', 'user_lisi', 'pending', '2026-05-10')`,
+		`INSERT INTO approval_step (id, approval_instance_id, step_order, approver_id, status) VALUES ('appr_step_1', 'appr_1', 1, 'user_zhangsan', 'pending')`,
+		`INSERT INTO change_request (id, project_id, requester_id, change_type, title, reason, impact_scope, impact_schedule, impact_cost, impact_resource, status) VALUES ('cr_wallet_growth', 'project_wallet_growth', 'user_lisi', 'schedule', '支付成功率一期排期调整', '埋点 SDK 升级依赖外部发布时间', '影响一期范围内联调任务', '预计顺延 5 天', '增加联调人力成本', '需额外研发支持', 'submitted')`,
+		`INSERT INTO change_impact (id, change_request_id, impact_category, impact_description, delta_value, delta_unit) VALUES ('ci_wallet_growth', 'cr_wallet_growth', 'schedule', '关键路径顺延', 5, 'day')`,
+		`INSERT INTO risk (id, project_id, owner_id, title, category, probability, impact, level, response_strategy, mitigation_plan, trigger_condition, status, due_date) VALUES ('risk_wallet_sdk', 'project_wallet_growth', 'user_zhangsan', '埋点 SDK 发布时间不稳定', 'schedule', 4, 4, 'high', 'mitigate', '提前准备兼容方案并锁定联调窗口', '外部 SDK 未按期发布', 'open', '2026-06-05')`,
+		`INSERT INTO risk_response_action (id, risk_id, action_title, owner_id, due_date, status) VALUES ('risk_action_wallet_sdk', 'risk_wallet_sdk', '准备 SDK 兼容回退方案', 'user_chenchen', '2026-05-30', 'in_progress')`,
+		`INSERT INTO issue (id, project_id, owner_id, title, description, severity, status, identified_at, root_cause) VALUES ('issue_wallet_report', 'project_wallet_growth', 'user_lisi', '漏斗报表口径不一致', '支付漏斗与经营报表口径存在差异', 'medium', 'open', '2026-05-18', '指标口径未统一')`,
+		`INSERT INTO budget_plan (id, project_id, budget_period, amount, currency) VALUES ('budget_wallet_2026_05', 'project_wallet_growth', '2026-05', 250000, 'CNY')`,
+		`INSERT INTO cost_actual (id, project_id, cost_period, amount, currency, cost_type, note) VALUES ('cost_wallet_2026_05', 'project_wallet_growth', '2026-05', 218000, 'CNY', 'labor', '一期研发与测试投入')`,
+		`INSERT INTO meeting (id, project_id, title, organizer_id, meeting_time, status) VALUES ('meeting_wallet_weekly', 'project_wallet_growth', '钱包增长项目周会', 'user_lisi', '2026-05-20 10:00:00', 'completed')`,
+		`INSERT INTO meeting_minutes (id, meeting_id, summary, decision_record, recorder_id) VALUES ('minutes_wallet_weekly', 'meeting_wallet_weekly', '确认埋点联调与报表核对节奏', '先完成埋点补齐，再统一漏斗口径', 'user_zhangsan')`,
+		`INSERT INTO meeting_action (id, meeting_id, owner_id, title, due_date, status) VALUES ('meeting_action_wallet_1', 'meeting_wallet_weekly', 'user_chenchen', '完成 SDK 升级联调', '2026-05-27', 'in_progress')`,
+		`INSERT INTO weekly_report (id, project_id, reporter_id, report_week, progress_summary, risk_summary, next_plan) VALUES ('weekly_wallet_2026w21', 'project_wallet_growth', 'user_zhangsan', '2026-W21', '埋点补齐完成 60%，漏斗核对已启动', 'SDK 发布时间仍有不确定性', '推进联调并准备回退方案')`,
+		`INSERT INTO notification (id, user_id, channel, title, content, status, sent_at) VALUES ('notif_1', 'user_zhangsan', 'in_app', '风险提醒', '钱包增长项目存在高风险项待跟进', 'sent', '2026-05-20 10:10:00')`,
+		`INSERT INTO audit_log (id, actor_id, entity_type, entity_id, action, before_value, after_value, trace_id) VALUES ('audit_1', 'user_zhangsan', 'risk', 'risk_wallet_sdk', 'create', NULL, '{"status":"open"}', 'trace_seed_1')`,
+		`INSERT INTO attachment (id, project_id, file_name, file_uri, mime_type, uploaded_by) VALUES ('attachment_1', 'project_wallet_growth', 'wallet-growth-weekly.pdf', '/knowledge/wallet-growth-weekly.pdf', 'application/pdf', 'user_zhangsan')`,
+		`INSERT INTO comment (id, entity_type, entity_id, author_id, content) VALUES ('comment_1', 'project', 'project_wallet_growth', 'user_wangmin', '请关注一期上线前的指标口径一致性。')`,
+	}
+
+	for _, statement := range statements {
+		if _, err := tx.ExecContext(ctx, statement); err != nil {
+			return fmt.Errorf("insert governance data %q: %w", statement, err)
 		}
 	}
 	return nil
@@ -294,7 +540,7 @@ func (b *datasetBuilder) buildBugs(projects []datasetProject) []domain.BugEntity
 
 	bugs := append([]domain.BugEntity{}, base...)
 	for index := 0; index < 120; index++ {
-		project := projects[index%len(projects)]
+		pmo_project := projects[index%len(projects)]
 		assignee := b.users[(index+7)%len(b.users)]
 		createdAt := addDays("2026-05-01", index)
 		bugs = append(bugs, domain.BugEntity{
@@ -303,7 +549,7 @@ func (b *datasetBuilder) buildBugs(projects []datasetProject) []domain.BugEntity
 			Severity:   severities[index%len(severities)],
 			Status:     statuses[index%len(statuses)],
 			AssigneeID: assignee.ID,
-			ProjectID:  project.ID,
+			ProjectID:  pmo_project.ID,
 			CreatedAt:  createdAt,
 			DueDate:    addDays(createdAt, 4+(index%5)),
 		})
@@ -334,7 +580,7 @@ func (b *datasetBuilder) buildRequirements(projects []datasetProject) []datasetR
 		rootIndex := groupIndex * 4
 		rootID := fmt.Sprintf("req_extra_%03d", rootIndex+1)
 		rootTitle := rootTitles[groupIndex%len(rootTitles)]
-		project := projects[groupIndex%len(projects)]
+		pmo_project := projects[groupIndex%len(projects)]
 		owner := b.users[(groupIndex+11)%len(b.users)]
 		startDate := addDays("2026-05-08", groupIndex*2)
 
@@ -345,7 +591,7 @@ func (b *datasetBuilder) buildRequirements(projects []datasetProject) []datasetR
 				Priority:  priorities[groupIndex%len(priorities)],
 				Status:    statuses[groupIndex%len(statuses)],
 				OwnerID:   owner.ID,
-				ProjectID: project.ID,
+				ProjectID: pmo_project.ID,
 				StartDate: startDate,
 				EndDate:   addDays(startDate, 14),
 				Progress:  progressRoot[groupIndex%len(progressRoot)],
@@ -363,7 +609,7 @@ func (b *datasetBuilder) buildRequirements(projects []datasetProject) []datasetR
 					Priority:  priorities[(groupIndex+childIndex+1)%len(priorities)],
 					Status:    statuses[(groupIndex+childIndex+1)%len(statuses)],
 					OwnerID:   childOwner.ID,
-					ProjectID: project.ID,
+					ProjectID: pmo_project.ID,
 					StartDate: childStart,
 					EndDate:   addDays("2026-05-08", groupIndex*2+childIndex+10),
 					Progress:  progressChild[(groupIndex+childIndex)%len(progressChild)],
@@ -399,7 +645,7 @@ func (b *datasetBuilder) buildTasks(projects []datasetProject) []datasetTask {
 		rootIndex := groupIndex * 4
 		rootID := fmt.Sprintf("task_extra_%03d", rootIndex+1)
 		rootTitle := rootTitles[groupIndex%len(rootTitles)]
-		project := projects[(groupIndex+5)%len(projects)]
+		pmo_project := projects[(groupIndex+5)%len(projects)]
 		owner := b.users[(groupIndex+19)%len(b.users)]
 		startDate := addDays("2026-05-01", groupIndex*3)
 
@@ -410,7 +656,7 @@ func (b *datasetBuilder) buildTasks(projects []datasetProject) []datasetTask {
 				Status:     statuses[groupIndex%len(statuses)],
 				Priority:   priorities[groupIndex%len(priorities)],
 				AssigneeID: owner.ID,
-				ProjectID:  project.ID,
+				ProjectID:  pmo_project.ID,
 				StartDate:  startDate,
 				DueDate:    addDays(startDate, 7),
 				Progress:   progressRoot[groupIndex%len(progressRoot)],
@@ -427,7 +673,7 @@ func (b *datasetBuilder) buildTasks(projects []datasetProject) []datasetTask {
 					Status:     statuses[(groupIndex+childIndex+1)%len(statuses)],
 					Priority:   priorities[(groupIndex+childIndex+1)%len(priorities)],
 					AssigneeID: b.users[(groupIndex+childIndex+23)%len(b.users)].ID,
-					ProjectID:  project.ID,
+					ProjectID:  pmo_project.ID,
 					StartDate:  childStart,
 					DueDate:    addDays("2026-05-01", groupIndex*3+childIndex+8),
 					Progress:   progressChild[(groupIndex+childIndex)%len(progressChild)],
@@ -550,6 +796,157 @@ func (b *datasetBuilder) buildKnowledgeContent(category, topic string) string {
 	default:
 		return fmt.Sprintf("在 %s 场景下，建议把数据、任务、风险和动作放到同一个工作台里联动查看。%s", topic, localizeSentence(paragraph))
 	}
+}
+
+func sortedOrganizationNames(projects []datasetProject) []string {
+	seen := map[string]struct{}{}
+	names := make([]string, 0)
+	for _, pmo_project := range projects {
+		if _, ok := seen[pmo_project.OrgName]; ok {
+			continue
+		}
+		seen[pmo_project.OrgName] = struct{}{}
+		names = append(names, pmo_project.OrgName)
+	}
+	slices.Sort(names)
+	return names
+}
+
+func organizationIDForName(name string) string {
+	switch name {
+	case "钱包科技":
+		return "org_wallet"
+	case "粤港澳大湾区BG":
+		return "org_gba_bg"
+	case "客户运营BG":
+		return "org_customer_ops"
+	case "数据平台BG":
+		return "org_data_platform"
+	case "供应链BG":
+		return "org_supply_chain"
+	case "支付业务BG":
+		return "org_payment_bg"
+	default:
+		return "org_" + slugifyASCII(name)
+	}
+}
+
+func organizationCodeForName(name string) string {
+	return strings.ToUpper(strings.TrimPrefix(organizationIDForName(name), "org_"))
+}
+
+func shortOrgName(name string) string {
+	return strings.TrimSuffix(name, "BG")
+}
+
+func usernameForUser(user domain.UserEntity) string {
+	return slugifyASCII(user.ID)
+}
+
+func emailForUser(user domain.UserEntity) string {
+	return usernameForUser(user) + "@pmo.local"
+}
+
+func defaultPasswordHash() string {
+	return "$2a$10$demo.pmo.seed.hash.for.db.refactor.only"
+}
+
+func roleIDForTitle(title string) string {
+	switch {
+	case strings.Contains(title, "PMO"):
+		return "role_pmo"
+	case strings.Contains(title, "项目经理"), strings.Contains(title, "交付"):
+		return "role_pm"
+	case strings.Contains(title, "研发"):
+		return "role_rd"
+	default:
+		return "role_biz"
+	}
+}
+
+func findUserTitle(users []domain.UserEntity, userID string) string {
+	for _, user := range users {
+		if user.ID == userID {
+			return user.Title
+		}
+	}
+	return ""
+}
+
+func projectCode(projectID string) string {
+	return strings.ToUpper(strings.TrimPrefix(projectID, "project_"))
+}
+
+func projectPriority(status string) string {
+	switch status {
+	case "delayed":
+		return "P0"
+	case "risk":
+		return "P1"
+	default:
+		return "P2"
+	}
+}
+
+func healthStatus(status string) string {
+	switch status {
+	case "delayed":
+		return "red"
+	case "risk":
+		return "yellow"
+	default:
+		return "green"
+	}
+}
+
+func projectBudget(pmo_project datasetProject) int {
+	budget := 180000 + len(pmo_project.Name)*1200
+	if pmo_project.RelatedRevenue {
+		budget += 80000
+	}
+	return budget
+}
+
+func tagIDForName(name string) string {
+	return "tag_" + slugifyASCII(name)
+}
+
+func pickKnowledgeProject(category string) string {
+	switch category {
+	case "project":
+		return "project_wallet_growth"
+	case "leadership":
+		return "project_bg_delivery"
+	default:
+		return "project_customer_ops"
+	}
+}
+
+func slugifyASCII(input string) string {
+	replacer := strings.NewReplacer(
+		" ", "_",
+		"-", "_",
+		"/", "_",
+		".", "_",
+	)
+	cleaned := replacer.Replace(strings.ToLower(input))
+	var builder strings.Builder
+	for _, r := range cleaned {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
+			builder.WriteRune(r)
+		}
+	}
+	if builder.Len() == 0 {
+		return "seed"
+	}
+	return builder.String()
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func generateChineseName(index int) string {

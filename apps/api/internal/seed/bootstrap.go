@@ -47,14 +47,52 @@ func seedDemoData(ctx context.Context, db *sql.DB) error {
 	}()
 
 	resetStatements := []string{
-		`DELETE FROM KnowledgeDoc`,
-		`DELETE FROM RevenueSnapshot`,
-		`DELETE FROM Milestone`,
-		`DELETE FROM Task`,
-		`DELETE FROM Requirement`,
-		`DELETE FROM Bug`,
-		`DELETE FROM Project`,
-		`DELETE FROM User`,
+		`DELETE FROM audit_log`,
+		`DELETE FROM notification`,
+		`DELETE FROM approval_step`,
+		`DELETE FROM approval_instance`,
+		`DELETE FROM workflow_instance`,
+		`DELETE FROM workflow_definition`,
+		`DELETE FROM comment`,
+		`DELETE FROM attachment`,
+		`DELETE FROM document_tag`,
+		`DELETE FROM tag`,
+		`DELETE FROM pmo_document`,
+		`DELETE FROM weekly_report`,
+		`DELETE FROM meeting_action`,
+		`DELETE FROM meeting_minutes`,
+		`DELETE FROM meeting`,
+		`DELETE FROM revenue_project_link`,
+		`DELETE FROM pmo_revenue_snapshot`,
+		`DELETE FROM cost_actual`,
+		`DELETE FROM budget_plan`,
+		`DELETE FROM risk_response_action`,
+		`DELETE FROM risk`,
+		`DELETE FROM issue`,
+		`DELETE FROM change_impact`,
+		`DELETE FROM change_request`,
+		`DELETE FROM requirement_relation`,
+		`DELETE FROM timesheet`,
+		`DELETE FROM resource_allocation`,
+		`DELETE FROM task_dependency`,
+		`DELETE FROM pmo_milestone`,
+		`DELETE FROM pmo_task`,
+		`DELETE FROM wbs_node`,
+		`DELETE FROM pmo_requirement`,
+		`DELETE FROM pmo_bug`,
+		`DELETE FROM project_status_history`,
+		`DELETE FROM project_phase`,
+		`DELETE FROM project_member`,
+		`DELETE FROM pmo_project`,
+		`DELETE FROM program`,
+		`DELETE FROM portfolio`,
+		`DELETE FROM role_permission`,
+		`DELETE FROM user_role`,
+		`DELETE FROM permission`,
+		`DELETE FROM role`,
+		`DELETE FROM user_account`,
+		`DELETE FROM department`,
+		`DELETE FROM organization`,
 	}
 
 	for _, statement := range resetStatements {
@@ -63,7 +101,19 @@ func seedDemoData(ctx context.Context, db *sql.DB) error {
 		}
 	}
 
+	if err := dataset.insertOrganizations(ctx, tx); err != nil {
+		return err
+	}
+	if err := dataset.insertDepartments(ctx, tx); err != nil {
+		return err
+	}
 	if err := dataset.insertUsers(ctx, tx); err != nil {
+		return err
+	}
+	if err := dataset.insertRolesAndPermissions(ctx, tx); err != nil {
+		return err
+	}
+	if err := dataset.insertPortfolios(ctx, tx); err != nil {
 		return err
 	}
 	if err := dataset.insertProjects(ctx, tx); err != nil {
@@ -85,6 +135,9 @@ func seedDemoData(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if err := dataset.insertKnowledgeDocs(ctx, tx); err != nil {
+		return err
+	}
+	if err := dataset.insertGovernanceData(ctx, tx); err != nil {
 		return err
 	}
 

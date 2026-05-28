@@ -1,3 +1,10 @@
+import {
+  BOARD_WIDGET_KIND,
+  GRID_WIDGET_KIND,
+  PROTOCOL_GRID_WIDGET_KIND,
+  TIMELINE_WIDGET_KIND,
+  TREE_WIDGET_KIND,
+} from '../shared/protocols'
 import type {
   BlockLayoutRole,
   PersonalWorkbenchSnapshot,
@@ -28,10 +35,11 @@ const WIDGET_LAYOUT_DEFAULTS: Record<WidgetSchema['type'], WidgetLayoutDefaults>
   knowledgeSummary: { role: 'block', span: 12, rowSpan: 6 },
   citationList: { role: 'inline-block', span: 6, rowSpan: 6 },
   revenueTrend: { role: 'block', span: 12, rowSpan: 8 },
-  requirementTable: { role: 'block', span: 12, rowSpan: 8 },
-  requirementKanban: { role: 'block', span: 12, rowSpan: 9 },
-  requirementGantt: { role: 'block', span: 12, rowSpan: 10 },
-  requirementTreeTable: { role: 'block', span: 12, rowSpan: 9 },
+  [GRID_WIDGET_KIND]: { role: 'block', span: 12, rowSpan: 8 },
+  [PROTOCOL_GRID_WIDGET_KIND]: { role: 'block', span: 12, rowSpan: 8 },
+  [BOARD_WIDGET_KIND]: { role: 'block', span: 12, rowSpan: 9 },
+  [TIMELINE_WIDGET_KIND]: { role: 'block', span: 12, rowSpan: 10 },
+  [TREE_WIDGET_KIND]: { role: 'block', span: 12, rowSpan: 9 },
   analyticChart: { role: 'inline-block', span: 6, rowSpan: 7 },
   relatedProjectsTable: { role: 'block', span: 12, rowSpan: 7 },
   projectDashboard: { role: 'block', span: 12, rowSpan: 8 },

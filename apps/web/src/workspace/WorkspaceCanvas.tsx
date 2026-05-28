@@ -1,6 +1,6 @@
 import { Button, Flex, Space } from 'antd'
 import { CloseOutlined, SaveOutlined } from '@ant-design/icons'
-import type { WidgetId, WidgetSchema, WorkspaceSession } from '../shared/protocols'
+import type { BlockAction, WidgetId, WidgetSchema, WorkspaceSession } from '../shared/protocols'
 import { WorkspacePane } from './WorkspacePane'
 
 interface WorkspaceCanvasProps {
@@ -8,6 +8,7 @@ interface WorkspaceCanvasProps {
   onHide: () => void
   onSaveToMyWorkbench: () => void
   onWidgetChange: (widgetId: WidgetId, nextWidget: WidgetSchema) => void
+  onBlockAction?: (action: BlockAction) => void
 }
 
 export const WorkspaceCanvas = ({
@@ -15,6 +16,7 @@ export const WorkspaceCanvas = ({
   onHide,
   onSaveToMyWorkbench,
   onWidgetChange,
+  onBlockAction,
 }: WorkspaceCanvasProps) => {
   return (
     <div
@@ -48,11 +50,11 @@ export const WorkspaceCanvas = ({
           onConfigureWidget={() => {}}
           onDuplicateWidget={() => {}}
           onDeleteWidget={() => {}}
-          onMoveWidget={() => {}}
           onMoveWidgetToIndex={() => {}}
           onSpanChange={() => {}}
           onRowSpanChange={() => {}}
           onWidgetChange={onWidgetChange}
+          onBlockAction={onBlockAction}
         />
       </div>
     </div>

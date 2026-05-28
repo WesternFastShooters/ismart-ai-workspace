@@ -1,8 +1,11 @@
 import { create } from 'zustand'
 import type {
   ConversationId,
+  QuerySchema,
+  SlicePayload,
   WidgetId,
   WidgetSchema,
+  WorkspaceRefreshPolicy,
   WorkspacePatchOperation,
   WorkspaceSession,
 } from '../shared/protocols'
@@ -18,6 +21,10 @@ interface WorkspaceState {
   setConversationWorkspaces: (conversationId: ConversationId, workspaces: WorkspaceSession[]) => void
   upsertWorkspace: (workspace: WorkspaceSession) => void
   applyPatches: (patches: WorkspacePatchOperation[]) => void
+  applyRefreshPolicy: (
+    refreshPolicy: WorkspaceRefreshPolicy,
+    options?: { slicePayload?: SlicePayload; querySchema?: QuerySchema },
+  ) => void
   duplicateWidget: (workspaceId: string, widgetId: WidgetId) => void
   removeWidget: (workspaceId: string, widgetId: WidgetId) => void
   updateWidget: (workspaceId: string, widgetId: WidgetId, updater: (widget: WidgetSchema) => WidgetSchema) => void
@@ -173,6 +180,51 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             return workspace
           })
         }
+      }
+      return { workspacesByConversation: nextMap }
+    }),
+  applyRefreshPolicy: (refreshPolicy, options) =>
+    set((state) => {
+      if (refreshPolicy.mode === 'none' || !refreshPolicy.workspaceId || !refreshPolicy.widgetId) {
+        return state
+      }
+
+      const nextMap = { ...state.workspacesByConversation }
+      for (const [conversationId, workspaces] of Object.entries(nextMap)) {
+        nextMap[conversationId] = workspaces.map((workspace) => {
+          if (workspace.id !== refreshPolicy.workspaceId) return workspace
+
+          const nextSlicePayload =
+            options?.slicePayload ?? refreshPolicy.slicePayload ?? undefined
+          return normalizeWorkspaceLayout({
+            ...workspace,
+            updatedAt: nowIso(),
+            widgetsByRegion: Object.fromEntries(
+              (Object.keys(workspace.widgetsByRegion) as Array<keyof WorkspaceSession['widgetsByRegion']>).map(
+                (region) => [
+                  region,
+                  workspace.widgetsByRegion[region].map((widget) => {
+                    if (widget.id !== refreshPolicy.widgetId || !widget.protocol) {
+                      return widget
+                    }
+                    return {
+                      ...widget,
+                      items: [],
+                      protocol: {
+                        ...widget.protocol,
+                        querySchemaId: refreshPolicy.querySchemaId ?? widget.protocol.querySchemaId,
+                        slicePayload: nextSlicePayload ?? widget.protocol.slicePayload,
+                      },
+                      legacy: options?.querySchema
+                        ? { ...(widget.legacy ?? {}), querySchema: options.querySchema }
+                        : widget.legacy,
+                    }
+                  }),
+                ],
+              ),
+            ) as WorkspaceSession['widgetsByRegion'],
+          })
+        })
       }
       return { workspacesByConversation: nextMap }
     }),

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Empty, Flex, Switch, Tabs, Typography } from 'antd'
 import type { PersonalWorkbenchSnapshot, WidgetId, WidgetSchema } from '../shared/protocols'
 import { findWidgetById } from './gridLayout'
@@ -32,18 +32,24 @@ export const MyWorkbenchView = ({
   onRowSpanChange,
   onWidgetChange,
 }: MyWorkbenchViewProps) => {
-  const [selectedWidgetId, setSelectedWidgetId] = useState<WidgetId>()
-  const [configuringWidgetId, setConfiguringWidgetId] = useState<WidgetId>()
+  const [selectionState, setSelectionState] = useState<{
+    scopeKey?: string
+    selectedWidgetId?: WidgetId
+    configuringWidgetId?: WidgetId
+  }>({})
 
   const authoringEnabled = activeSnapshot?.mode === 'edit'
+  const scopeKey = useMemo(
+    () => (activeSnapshot ? `${activeSnapshot.id}:${activeSnapshot.mode}` : undefined),
+    [activeSnapshot],
+  )
+  const selectedWidgetId =
+    selectionState.scopeKey === scopeKey ? selectionState.selectedWidgetId : undefined
+  const configuringWidgetId =
+    selectionState.scopeKey === scopeKey ? selectionState.configuringWidgetId : undefined
   const configuringEntry = activeSnapshot ? findWidgetById(activeSnapshot, configuringWidgetId) : undefined
   const configuringRegion = configuringEntry?.region
   const configuringWidget = configuringEntry?.widget
-
-  useEffect(() => {
-    setSelectedWidgetId(undefined)
-    setConfiguringWidgetId(undefined)
-  }, [activeSnapshot?.id, activeSnapshot?.mode])
 
   useEffect(() => {
     if (!authoringEnabled || !selectedWidgetId) {
@@ -65,8 +71,11 @@ export const MyWorkbenchView = ({
         return
       }
 
-      setSelectedWidgetId(undefined)
-      setConfiguringWidgetId(undefined)
+      setSelectionState((current) => ({
+        ...current,
+        selectedWidgetId: undefined,
+        configuringWidgetId: undefined,
+      }))
     }
 
     window.addEventListener('pointerdown', handleWindowPointerDown, true)
@@ -149,11 +158,14 @@ export const MyWorkbenchView = ({
               workspace={activeSnapshot}
               authoringEnabled={authoringEnabled}
               selectedWidgetId={selectedWidgetId}
-              onSelectWidget={setSelectedWidgetId}
-              onConfigureWidget={setConfiguringWidgetId}
+              onSelectWidget={(widgetId) =>
+                setSelectionState({ scopeKey, selectedWidgetId: widgetId, configuringWidgetId })
+              }
+              onConfigureWidget={(widgetId) =>
+                setSelectionState({ scopeKey, selectedWidgetId, configuringWidgetId: widgetId })
+              }
               onDuplicateWidget={(widgetId) => onDuplicateWidget(activeSnapshot.id, widgetId)}
               onDeleteWidget={(widgetId) => onDeleteWidget(activeSnapshot.id, widgetId)}
-              onMoveWidget={(widgetId, direction) => onMoveWidget(activeSnapshot.id, widgetId, direction)}
               onMoveWidgetToIndex={(widgetId, targetIndex) =>
                 onMoveWidgetToIndex(activeSnapshot.id, widgetId, targetIndex)
               }
@@ -169,7 +181,9 @@ export const MyWorkbenchView = ({
         <WorkbenchConfigDrawer
           region={configuringRegion}
           widget={configuringWidget}
-          onClose={() => setConfiguringWidgetId(undefined)}
+          onClose={() =>
+            setSelectionState({ scopeKey, selectedWidgetId, configuringWidgetId: undefined })
+          }
           onSpanChange={(span) => onSpanChange(activeSnapshot.id, configuringWidget.id, span)}
           onRowSpanChange={(rowSpan) => onRowSpanChange(activeSnapshot.id, configuringWidget.id, rowSpan)}
           onMoveUp={() => onMoveWidget(activeSnapshot.id, configuringWidget.id, 'up')}

@@ -25,18 +25,21 @@ func TestBootstrapBuildsDeterministicDemoDataset(t *testing.T) {
 	}
 	defer db.Close()
 
-	assertCountAtLeast(t, db, "User", 120)
-	assertCountAtLeast(t, db, "Project", 100)
-	assertCountAtLeast(t, db, "Bug", 120)
-	assertCountAtLeast(t, db, "Requirement", 120)
-	assertCountAtLeast(t, db, "Task", 120)
-	assertCountAtLeast(t, db, "Milestone", 120)
-	assertCountAtLeast(t, db, "RevenueSnapshot", 120)
-	assertCountAtLeast(t, db, "KnowledgeDoc", 120)
+	assertCountAtLeast(t, db, "user_account", 120)
+	assertCountAtLeast(t, db, "pmo_project", 100)
+	assertCountAtLeast(t, db, "pmo_bug", 120)
+	assertCountAtLeast(t, db, "pmo_requirement", 120)
+	assertCountAtLeast(t, db, "pmo_task", 120)
+	assertCountAtLeast(t, db, "pmo_milestone", 120)
+	assertCountAtLeast(t, db, "pmo_revenue_snapshot", 120)
+	assertCountAtLeast(t, db, "pmo_document", 120)
+	assertCountAtLeast(t, db, "project_member", 100)
 
+	assertExists(t, db, `SELECT COUNT(1) FROM user_account WHERE id = 'user_zhangsan' AND display_name = '张三' AND username = 'user_zhangsan'`)
+	assertExists(t, db, `SELECT COUNT(1) FROM pmo_project WHERE id = 'project_wallet_growth' AND organization_id = 'org_wallet'`)
+	assertExists(t, db, `SELECT COUNT(1) FROM pmo_document WHERE id = 'doc_career_1'`)
+	assertExists(t, db, `SELECT COUNT(1) FROM pmo_revenue_snapshot rs JOIN organization org ON org.id = rs.organization_id WHERE org.name = '钱包科技'`)
 	assertExists(t, db, `SELECT COUNT(1) FROM User WHERE id = 'user_zhangsan' AND name = '张三'`)
-	assertExists(t, db, `SELECT COUNT(1) FROM Project WHERE id = 'project_wallet_growth' AND orgName = '钱包科技'`)
-	assertExists(t, db, `SELECT COUNT(1) FROM KnowledgeDoc WHERE id = 'doc_career_1'`)
 	assertExists(t, db, `SELECT COUNT(1) FROM RevenueSnapshot WHERE orgName = '钱包科技'`)
 }
 

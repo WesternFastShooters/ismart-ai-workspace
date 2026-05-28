@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/domain"
 	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/repository"
@@ -21,52 +23,13 @@ func NewRequirementService(repo repository.RequirementRepository) *RequirementSe
 }
 
 func (s *RequirementService) QueryRequirements(ctx context.Context) (domain.RequirementPoolResponse, error) {
-	requirements, err := s.repo.ListRequirements(ctx)
+	records, err := s.repo.ListRequirementRecords(ctx)
 	if err != nil {
 		return domain.RequirementPoolResponse{}, err
 	}
-	users, err := s.repo.ListUsers(ctx)
-	if err != nil {
-		return domain.RequirementPoolResponse{}, err
-	}
-	projects, err := s.repo.ListProjects(ctx)
-	if err != nil {
-		return domain.RequirementPoolResponse{}, err
-	}
-
-	userMap := make(map[string]domain.UserEntity, len(users))
-	for _, user := range users {
-		userMap[user.ID] = user
-	}
-
-	projectMap := make(map[string]domain.ProjectEntity, len(projects))
-	for _, project := range projects {
-		projectMap[project.ID] = project
-	}
-
-	items := make([]domain.RequirementListItem, 0, len(requirements))
-	for _, requirement := range requirements {
-		ownerName := "未知"
-		if user, ok := userMap[requirement.OwnerID]; ok {
-			ownerName = user.Name
-		}
-		projectName := "未知项目"
-		if project, ok := projectMap[requirement.ProjectID]; ok {
-			projectName = project.Name
-		}
-
-		items = append(items, domain.RequirementListItem{
-			ID:          requirement.ID,
-			Title:       requirement.Title,
-			Priority:    requirement.Priority,
-			OwnerName:   ownerName,
-			ProjectName: projectName,
-			StartDate:   requirement.StartDate,
-			EndDate:     requirement.EndDate,
-			Status:      requirement.Status,
-			Progress:    requirement.Progress,
-			ParentID:    requirement.ParentID,
-		})
+	items := make([]domain.RequirementListItem, 0, len(records))
+	for _, record := range records {
+		items = append(items, toRequirementListItem(record))
 	}
 
 	ganttItems := make([]domain.GanttTaskItem, len(items))
@@ -79,6 +42,106 @@ func (s *RequirementService) QueryRequirements(ctx context.Context) (domain.Requ
 		ChartItems:  buildRequirementChart(items),
 		KanbanItems: items,
 	}, nil
+}
+
+func (s *RequirementService) QueryRequirementRecords(ctx context.Context) ([]domain.RequirementRecord, error) {
+	return s.repo.ListRequirementRecords(ctx)
+}
+
+func (s *RequirementService) GetRequirementRecord(ctx context.Context, requirementID string) (*domain.RequirementRecord, error) {
+	return s.repo.GetRequirementRecord(ctx, requirementID)
+}
+
+func (s *RequirementService) ResolveWritableActor(ctx context.Context, actorID string) (string, error) {
+	actorID = strings.TrimSpace(actorID)
+	if actorID == "" {
+		return "", nil
+	}
+	exists, err := s.repo.ActorExists(ctx, actorID)
+	if err != nil {
+		return "", err
+	}
+	if !exists {
+		return "", fmt.Errorf("actor %s not found", actorID)
+	}
+	return actorID, nil
+}
+
+func (s *RequirementService) PreviewRequirementUpdate(
+	ctx context.Context,
+	actorID string,
+	input domain.RequirementUpdateFieldsInput,
+) (domain.CommandPreview, *domain.RequirementRecord, error) {
+	if actorID == "" {
+		return domain.CommandPreview{}, nil, fmt.Errorf("writable actor context is required")
+	}
+
+	current, err := s.repo.GetRequirementRecord(ctx, input.ID)
+	if err != nil {
+		return domain.CommandPreview{}, nil, err
+	}
+	if current == nil {
+		return domain.CommandPreview{}, nil, fmt.Errorf("requirement %s not found", input.ID)
+	}
+	if input.TargetVersion != current.Version {
+		return domain.CommandPreview{}, nil, fmt.Errorf("requirement %s version conflict", input.ID)
+	}
+
+	allowed, err := s.repo.CanWriteRequirement(ctx, actorID, input.ID)
+	if err != nil {
+		return domain.CommandPreview{}, nil, err
+	}
+	if !allowed {
+		return domain.CommandPreview{}, nil, fmt.Errorf("actor %s cannot update requirement %s", actorID, input.ID)
+	}
+
+	changes := make([]domain.CommandPreviewChange, 0)
+	appendChange := func(field string, before any, after any) {
+		if before != after {
+			changes = append(changes, domain.CommandPreviewChange{Field: field, Before: before, After: after})
+		}
+	}
+	if input.Title != nil {
+		appendChange("title", current.Title, *input.Title)
+	}
+	if input.Priority != nil {
+		appendChange("priority", current.Priority, *input.Priority)
+	}
+	if input.Status != nil {
+		appendChange("status", current.Status, *input.Status)
+	}
+	if input.PlannedStartDate != nil {
+		appendChange("plannedStartDate", current.PlannedStartDate, *input.PlannedStartDate)
+	}
+	if input.PlannedEndDate != nil {
+		appendChange("plannedEndDate", current.PlannedEndDate, *input.PlannedEndDate)
+	}
+	if input.Progress != nil {
+		appendChange("progress", current.Progress, *input.Progress)
+	}
+	if input.OwnerID != nil {
+		appendChange("ownerId", current.OwnerID, *input.OwnerID)
+	}
+	if len(changes) == 0 {
+		return domain.CommandPreview{}, nil, fmt.Errorf("no legal writable changes supplied")
+	}
+
+	return domain.CommandPreview{
+		DeltaType: "update_fields",
+		Entity:    "requirement",
+		TargetIDs: []string{input.ID},
+		Summary:   fmt.Sprintf("更新需求 %s 的 %d 个字段", current.Title, len(changes)),
+		Changes:   changes,
+	}, current, nil
+}
+
+func (s *RequirementService) ExecuteRequirementUpdate(
+	ctx context.Context,
+	actorID string,
+	input domain.RequirementUpdateFieldsInput,
+) (*domain.RequirementRecord, error) {
+	input.ActorID = actorID
+	return s.repo.UpdateRequirementFields(ctx, input)
 }
 
 func buildRequirementTree(items []domain.RequirementListItem) []domain.TreeTableItem {
@@ -141,4 +204,19 @@ func countRequirementStatus(items []domain.RequirementListItem, status string) i
 		}
 	}
 	return total
+}
+
+func toRequirementListItem(record domain.RequirementRecord) domain.RequirementListItem {
+	return domain.RequirementListItem{
+		ID:          record.ID,
+		Title:       record.Title,
+		Priority:    record.Priority,
+		OwnerName:   record.OwnerDisplayName,
+		ProjectName: record.ProjectName,
+		StartDate:   record.PlannedStartDate,
+		EndDate:     record.PlannedEndDate,
+		Status:      record.Status,
+		Progress:    record.Progress,
+		ParentID:    record.ParentID,
+	}
 }

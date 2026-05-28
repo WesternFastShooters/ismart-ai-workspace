@@ -25,6 +25,31 @@ type MilestoneEntity struct {
 	Order       int    `json:"order"`
 }
 
+type RiskEntity struct {
+	ID          string `json:"id"`
+	ProjectID   string `json:"projectId"`
+	OwnerID     string `json:"ownerId"`
+	Title       string `json:"title"`
+	Category    string `json:"category"`
+	Probability int    `json:"probability"`
+	Impact      int    `json:"impact"`
+	Level       string `json:"level"`
+	Status      string `json:"status"`
+	DueDate     string `json:"dueDate"`
+}
+
+type IssueEntity struct {
+	ID           string `json:"id"`
+	ProjectID    string `json:"projectId"`
+	OwnerID      string `json:"ownerId"`
+	Title        string `json:"title"`
+	Description  string `json:"description"`
+	Severity     string `json:"severity"`
+	Status       string `json:"status"`
+	IdentifiedAt string `json:"identifiedAt"`
+	RootCause    string `json:"rootCause"`
+}
+
 type TaskListItem struct {
 	ID           string `json:"id"`
 	Title        string `json:"title"`
@@ -48,6 +73,31 @@ type MilestoneListItem struct {
 	DueDate     string `json:"dueDate"`
 	Progress    int    `json:"progress"`
 	Order       int    `json:"order"`
+}
+
+type RiskListItem struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Category    string `json:"category"`
+	Level       string `json:"level"`
+	Status      string `json:"status"`
+	OwnerName   string `json:"ownerName"`
+	ProjectName string `json:"projectName"`
+	Probability int    `json:"probability"`
+	Impact      int    `json:"impact"`
+	DueDate     string `json:"dueDate"`
+}
+
+type IssueListItem struct {
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Description  string `json:"description"`
+	Severity     string `json:"severity"`
+	Status       string `json:"status"`
+	OwnerName    string `json:"ownerName"`
+	ProjectName  string `json:"projectName"`
+	IdentifiedAt string `json:"identifiedAt"`
+	RootCause    string `json:"rootCause"`
 }
 
 type MetricCardItem struct {

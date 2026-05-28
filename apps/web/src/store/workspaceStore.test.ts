@@ -1,21 +1,30 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { useWorkspaceStore } from './workspaceStore'
+import {
+  GRID_BLOCK_KIND,
+  GRID_DATA_SHAPE,
+  GRID_WIDGET_KIND,
+  PRIMARY_DOMAIN,
+  PRIMARY_OWNER_EMAIL_FIELD,
+  PRIMARY_TEMPLATE,
+  PRIMARY_TITLE_FIELD,
+} from '../shared/protocols'
 import type { WorkspaceSession } from '../shared/protocols'
+import { useWorkspaceStore } from './workspaceStore'
 
 const makeWorkspace = (overrides?: Partial<WorkspaceSession>): WorkspaceSession => ({
-  id: 'workspace_bug',
+  id: 'workspace_primary',
   conversationId: 'conversation_default',
-  domain: 'bug',
-  topicKey: 'bug.query.active',
-  title: 'Bug 工作台',
-  template: 'bug_dashboard',
+  domain: PRIMARY_DOMAIN,
+  topicKey: 'topic.primary.active',
+  title: '主工作台',
+  template: PRIMARY_TEMPLATE,
   status: 'active',
   meta: {},
   createdAt: '2026-05-18T00:00:00.000Z',
   updatedAt: '2026-05-18T00:00:00.000Z',
   widgetsByRegion: {
     summary: [],
-    main: [{ id: 'widget_bug_table', type: 'bugTable', items: [] }],
+    main: [{ id: 'widget_grid_main', type: GRID_WIDGET_KIND, items: [] }],
     secondary: [],
     activity: [],
   },
@@ -24,9 +33,7 @@ const makeWorkspace = (overrides?: Partial<WorkspaceSession>): WorkspaceSession 
 
 describe('workspaceStore', () => {
   beforeEach(() => {
-    useWorkspaceStore.setState({
-      workspacesByConversation: {},
-    })
+    useWorkspaceStore.setState({ workspacesByConversation: {} })
   })
 
   it('marks prior workspaces as history when a new one becomes active', () => {
@@ -47,61 +54,115 @@ describe('workspaceStore', () => {
     expect(workspaces[1]?.status).toBe('active')
   })
 
-  it('updates timestamp when patching a workspace', () => {
-    const workspace = makeWorkspace()
-    useWorkspaceStore.getState().setConversationWorkspaces('conversation_default', [workspace])
-
-    useWorkspaceStore.getState().applyPatches([
-      {
-        op: 'appendWidgetItems',
-        workspaceId: 'workspace_bug',
-        widgetId: 'widget_bug_table',
-        items: [
-          {
-            id: 'bug_99',
-            title: '新建 bug',
-            severity: 'high',
-            assigneeName: '张三',
-            createdAt: '2026-06-28',
-            status: 'open',
-          },
-        ],
-      },
-    ])
-
-    const next = useWorkspaceStore.getState().getActiveWorkspace('conversation_default')
-    expect(next?.updatedAt).not.toBe('2026-05-18T00:00:00.000Z')
-    expect(
-      next?.widgetsByRegion.main[0] && 'items' in next.widgetsByRegion.main[0]
-        ? next.widgetsByRegion.main[0].items
-        : [],
-    ).toHaveLength(1)
-  })
-
-  it('moves a widget to a specific ordered index for drag-and-drop layout changes', () => {
+  it('applies replace_slice refresh policies to protocol widgets', () => {
     const workspace = makeWorkspace({
       widgetsByRegion: {
-        summary: [{ id: 'widget_bug_metrics', type: 'metricCards', items: [] }],
-        main: [{ id: 'widget_bug_table', type: 'bugTable', items: [] }],
-        secondary: [{ id: 'widget_bug_related', type: 'relatedProjectsTable', items: [] }],
-        activity: [{ id: 'widget_bug_activity', type: 'activityTimeline', items: [] }],
+        summary: [],
+        main: [
+          {
+            id: 'widget_grid_main',
+            type: GRID_WIDGET_KIND,
+            items: [],
+            protocol: {
+              blockType: GRID_BLOCK_KIND,
+              rendererType: 'data-grid/v1',
+              dataShape: GRID_DATA_SHAPE,
+              querySchemaId: 'qs_old',
+              slicePayload: {
+                rendererType: 'data-grid/v1',
+                dataShape: GRID_DATA_SHAPE,
+                schema: { columns: [] },
+                data: { rows: [] },
+                capabilities: { editable: true },
+              },
+            },
+          },
+        ],
+        secondary: [],
+        activity: [],
       },
     })
 
     useWorkspaceStore.getState().setConversationWorkspaces('conversation_default', [workspace])
-    useWorkspaceStore.getState().moveWidgetToIndex('workspace_bug', 'widget_bug_activity', 1)
+    useWorkspaceStore.getState().applyRefreshPolicy({
+      mode: 'replace_slice',
+      workspaceId: 'workspace_primary',
+      widgetId: 'widget_grid_main',
+      querySchemaId: 'qs_new',
+      slicePayload: {
+        rendererType: 'data-grid/v1',
+        dataShape: GRID_DATA_SHAPE,
+        schema: { columns: [{ key: PRIMARY_OWNER_EMAIL_FIELD }] },
+        data: { rows: [] },
+        capabilities: { editable: true },
+      },
+    })
 
     const next = useWorkspaceStore.getState().getActiveWorkspace('conversation_default')
-    const ordered = Object.values(next?.widgetsByRegion ?? {})
-      .flat()
-      .sort((left, right) => (left.layout?.order ?? 0) - (right.layout?.order ?? 0))
-      .map((widget) => widget.id)
+    const widget = next?.widgetsByRegion.main[0]
+    expect(widget?.protocol?.querySchemaId).toBe('qs_new')
+    expect(widget?.protocol?.slicePayload?.schema).toEqual({
+      columns: [{ key: PRIMARY_OWNER_EMAIL_FIELD }],
+    })
+  })
 
-    expect(ordered).toEqual([
-      'widget_bug_metrics',
-      'widget_bug_activity',
-      'widget_bug_table',
-      'widget_bug_related',
-    ])
+  it('applies requery refresh policies and preserves query schema context', () => {
+    const workspace = makeWorkspace({
+      widgetsByRegion: {
+        summary: [],
+        main: [
+          {
+            id: 'widget_grid_main',
+            type: GRID_WIDGET_KIND,
+            items: [{ id: 'row_1', title: '旧数据' }],
+            protocol: {
+              blockType: GRID_BLOCK_KIND,
+              rendererType: 'data-grid/v1',
+              dataShape: GRID_DATA_SHAPE,
+              querySchemaId: 'qs_old',
+              slicePayload: {
+                rendererType: 'data-grid/v1',
+                dataShape: GRID_DATA_SHAPE,
+                schema: { columns: [{ key: PRIMARY_TITLE_FIELD }] },
+                data: { rows: [{ id: 'row_1' }] },
+                capabilities: { editable: true },
+              },
+            },
+          },
+        ],
+        secondary: [],
+        activity: [],
+      },
+    })
+
+    useWorkspaceStore.getState().setConversationWorkspaces('conversation_default', [workspace])
+    useWorkspaceStore.getState().applyRefreshPolicy(
+      {
+        mode: 'requery',
+        workspaceId: 'workspace_primary',
+        widgetId: 'widget_grid_main',
+        querySchemaId: 'qs_latest',
+      },
+      {
+        querySchema: {
+          id: 'qs_latest',
+          topic: PRIMARY_DOMAIN,
+          entity: PRIMARY_DOMAIN,
+          rendererType: 'data-grid/v1',
+          dataShape: GRID_DATA_SHAPE,
+          mode: 'record',
+          fields: [{ key: PRIMARY_TITLE_FIELD }],
+        },
+      },
+    )
+
+    const next = useWorkspaceStore.getState().getActiveWorkspace('conversation_default')
+    const widget = next?.widgetsByRegion.main[0]
+    expect(widget?.items).toEqual([])
+    expect(widget?.protocol?.querySchemaId).toBe('qs_latest')
+    expect(widget?.legacy?.querySchema).toMatchObject({
+      id: 'qs_latest',
+      topic: PRIMARY_DOMAIN,
+    })
   })
 })

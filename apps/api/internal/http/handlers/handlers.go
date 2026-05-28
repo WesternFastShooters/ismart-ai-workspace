@@ -8,6 +8,7 @@ import (
 
 	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/domain"
 	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/llm"
+	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/workbench/queryschema"
 )
 
 type ChatRequest struct {
@@ -20,8 +21,11 @@ type BugService interface {
 	CreateBug(ctx context.Context, payload domain.CreateBugRequest) (domain.CreateBugResponse, error)
 }
 
-type RequirementService interface {
-	QueryRequirements(ctx context.Context) (domain.RequirementPoolResponse, error)
+type WorkbenchService interface {
+	Catalog(ctx context.Context) domain.WorkbenchCatalogResponse
+	Query(ctx context.Context, schema domain.QuerySchema) (domain.SlicePayload, error)
+	PreviewDelta(ctx context.Context, actorID string, request domain.MutationPreviewRequest) (domain.MutationPreviewResponse, error)
+	ExecuteDelta(ctx context.Context, actorID string, request domain.MutationExecuteRequest) (domain.MutationResult, error)
 }
 
 type RevenueService interface {
@@ -134,68 +138,70 @@ func BugsCreate(bugService BugService) http.HandlerFunc {
 	}
 }
 
-func RequirementsTable(requirementService RequirementService) http.HandlerFunc {
+func WorkbenchCatalog(workbenchService WorkbenchService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		result, err := requirementService.QueryRequirements(r.Context())
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{
-				"error": err.Error(),
-			})
-			return
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"items":       result.Items,
-			"kanbanItems": result.KanbanItems,
-		})
+		writeJSON(w, http.StatusOK, workbenchService.Catalog(r.Context()))
 	}
 }
 
-func RequirementsGantt(requirementService RequirementService) http.HandlerFunc {
+func WorkbenchQuery(workbenchService WorkbenchService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		result, err := requirementService.QueryRequirements(r.Context())
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{
-				"error": err.Error(),
-			})
+		var schema domain.QuerySchema
+		if err := json.NewDecoder(r.Body).Decode(&schema); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
 			return
 		}
 
-		writeJSON(w, http.StatusOK, map[string]any{
-			"items": result.GanttItems,
-		})
+		result, err := workbenchService.Query(r.Context(), schema)
+		if err != nil {
+			writeWorkbenchQueryError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 
-func RequirementsTree(requirementService RequirementService) http.HandlerFunc {
+func WorkbenchDeltaPreview(workbenchService WorkbenchService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		result, err := requirementService.QueryRequirements(r.Context())
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{
-				"error": err.Error(),
-			})
+		var request domain.MutationPreviewRequest
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
 			return
 		}
 
-		writeJSON(w, http.StatusOK, map[string]any{
-			"items": result.TreeItems,
-		})
+		actorID := strings.TrimSpace(r.Header.Get("X-Demo-Actor-Id"))
+		result, err := workbenchService.PreviewDelta(r.Context(), actorID, request)
+		if err != nil {
+			status := http.StatusBadRequest
+			if strings.Contains(err.Error(), "actor") {
+				status = http.StatusUnauthorized
+			}
+			writeJSON(w, status, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 
-func RequirementsChart(requirementService RequirementService) http.HandlerFunc {
+func WorkbenchDeltaExecute(workbenchService WorkbenchService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		result, err := requirementService.QueryRequirements(r.Context())
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{
-				"error": err.Error(),
-			})
+		var request domain.MutationExecuteRequest
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
 			return
 		}
 
-		writeJSON(w, http.StatusOK, map[string]any{
-			"items": result.ChartItems,
-		})
+		actorID := strings.TrimSpace(r.Header.Get("X-Demo-Actor-Id"))
+		result, err := workbenchService.ExecuteDelta(r.Context(), actorID, request)
+		if err != nil {
+			status := http.StatusBadRequest
+			if strings.Contains(err.Error(), "actor") {
+				status = http.StatusUnauthorized
+			}
+			writeJSON(w, status, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 
@@ -315,4 +321,20 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeWorkbenchQueryError(w http.ResponseWriter, err error) {
+	if validationErr, ok := queryschema.AsValidationError(err); ok {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": map[string]any{
+				"code":       "INVALID_QUERY_SCHEMA",
+				"message":    validationErr.Error(),
+				"details":    validationErr.Issues,
+				"repairHint": validationErr.RepairHint,
+			},
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 }
