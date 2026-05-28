@@ -3,6 +3,7 @@
 This page answers:
 
 - How does chat UI reach the backend AI endpoint now?
+- How does the phase-one cloud-agent gateway path reach the backend now?
 - Where are `/api/ai/status` and `/api/ai/chat` implemented?
 - Where is DeepSeek wired in?
 - Which frontend files decide between deterministic replies and backend LLM calls?
@@ -12,14 +13,20 @@ This page answers:
 ```txt
 apps/web/src/pages/ai/workspace.tsx
   -> apps/web/src/shell/AppShell.tsx
-  -> apps/web/src/agent/orchestrator.ts
+  -> local path: apps/web/src/agent/orchestrator.ts
      -> pure chat: apps/web/src/agent/responseComposer.ts
      -> backend LLM runtime: apps/web/src/agent/llmRuntime.ts
-  -> apps/web/src/api/pmoApi.ts
+  -> gateway path: apps/web/src/agent/gatewayRuntime.ts
+     -> apps/web/src/api/pmoApi.ts
+     -> POST /api/agent/sessions
+     -> POST /api/agent/sessions/{sessionId}/runs/stream
+     -> POST /api/agent/sessions/{sessionId}/approvals/{approvalId}/confirm|cancel
+  -> AI text path: apps/web/src/api/pmoApi.ts
   -> POST /api/ai/chat
   -> apps/api/cmd/server/main.go
   -> apps/api/internal/http/router/router.go
   -> apps/api/internal/http/handlers/handlers.go
+  -> apps/api/internal/agentgateway/service.go
   -> apps/api/internal/llm/client.go
   -> DeepSeek-compatible /chat/completions
 ```
@@ -38,12 +45,14 @@ What to look for:
 - `routeConversationId`
 - `handleSubmit`
 - `runOrchestrator`
+- `shouldUseGateway`
 
 Why it matters:
 
 - page routing and active conversation selection start here
 - `AppShell` is the runtime hub that persists messages, traces, approvals, and workspaces
 - every chat submission passes through `AppShell` before any backend call happens
+- phase-one `/command` turns and optional gateway-mode natural language turns are switched here
 
 ### 2. Browser orchestration decides whether LLM should be used
 
@@ -51,6 +60,7 @@ Open:
 
 - `apps/web/src/agent/orchestrator.ts`
 - `apps/web/src/agent/responseComposer.ts`
+- `apps/web/src/agent/gatewayRuntime.ts`
 
 What to look for:
 
@@ -58,12 +68,15 @@ What to look for:
 - `knowledge`
 - `composePureChatReply`
 - `composeKnowledgeReply`
+- `buildAgentRunInput`
+- `shouldUseGateway`
 - `llmRuntime.isEnabled`
 
 Why it matters:
 
 - the browser still owns intent routing
 - deterministic workbench flows stay in the orchestrator
+- the gateway shell decides whether a turn stays local or goes through `/api/agent/*`
 - pure chat and knowledge phrasing delegate to `responseComposer`, which may call the backend LLM
 
 ### 3. Frontend runtime wrapper for backend chat
@@ -116,12 +129,15 @@ Why it matters:
 Open:
 
 - `apps/api/internal/http/handlers/handlers.go`
+- `apps/api/internal/agentgateway/service.go`
 
 What to look for:
 
 - `type ChatRequest`
 - `func AIStatus`
 - `func AIChat`
+- `func AgentRunStream`
+- `func AgentApprovalConfirm`
 - `client.Chat(...)`
 
 Why it matters:
@@ -129,6 +145,7 @@ Why it matters:
 - request decoding and temperature defaults live here
 - handler behavior is intentionally thin: validate, call client, serialize response
 - backend returns `model`, `mode`, `isEnabled`, and optional `content`
+- gateway handlers own SSE framing, approval endpoints, and mock-agent event normalization
 
 ### 6. DeepSeek-compatible client
 
@@ -166,7 +183,10 @@ Use these before broad scanning:
 
 - `/api/ai/chat`
 - `/api/ai/status`
+- `/api/agent/sessions`
+- `/api/agent/commands`
 - `runOrchestrator`
+- `shouldUseGateway`
 - `composePureChatReply`
 - `composeKnowledgeReply`
 - `llmRuntime`
@@ -180,16 +200,18 @@ Use these before broad scanning:
 If "chat UI does not talk to DeepSeek" or "agent response path is unclear", read in this order:
 
 1. `apps/web/src/shell/AppShell.tsx`
-2. `apps/web/src/agent/orchestrator.ts`
-3. `apps/web/src/agent/responseComposer.ts`
-4. `apps/web/src/agent/llmRuntime.ts`
-5. `apps/web/src/api/pmoApi.ts`
-6. `apps/api/internal/config/env.go`
-7. `apps/api/internal/http/router/router.go`
-8. `apps/api/internal/http/handlers/handlers.go`
-9. `apps/api/internal/llm/client.go`
-10. `apps/api/internal/llm/client_test.go`
-11. `apps/api/tests/integration/router/router_integration_test.go`
+2. `apps/web/src/agent/gatewayRuntime.ts`
+3. `apps/web/src/agent/orchestrator.ts`
+4. `apps/web/src/agent/responseComposer.ts`
+5. `apps/web/src/agent/llmRuntime.ts`
+6. `apps/web/src/api/pmoApi.ts`
+7. `apps/api/internal/config/env.go`
+8. `apps/api/internal/http/router/router.go`
+9. `apps/api/internal/http/handlers/handlers.go`
+10. `apps/api/internal/agentgateway/service.go`
+11. `apps/api/internal/llm/client.go`
+12. `apps/api/internal/llm/client_test.go`
+13. `apps/api/tests/integration/router/router_integration_test.go`
 
 ## Related Specs And Design Docs
 

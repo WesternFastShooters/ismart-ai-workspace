@@ -2,8 +2,10 @@ package router
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
+	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/agentgateway"
 	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/config"
 	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/http/handlers"
 	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/llm"
@@ -20,7 +22,11 @@ func New(env config.Env) http.Handler {
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(30 * time.Second))
+	r.Use(timeoutUnless(30*time.Second, func(req *http.Request) bool {
+		return req.Method == http.MethodPost &&
+			strings.HasPrefix(req.URL.Path, "/api/agent/sessions/") &&
+			strings.HasSuffix(req.URL.Path, "/runs/stream")
+	}))
 	r.Use(cors)
 
 	llmClient := llm.NewClient(env)
@@ -35,6 +41,7 @@ func New(env config.Env) http.Handler {
 	var portfolioService *service.PortfolioService
 	var knowledgeService *service.KnowledgeService
 	var workbenchService *workbench.Service
+	var agentGatewayService *agentgateway.Service
 	if err == nil {
 		bugService = service.NewBugService(sqlite.NewBugRepository(db))
 		requirementService = service.NewRequirementService(sqlite.NewRequirementRepository(db))
@@ -42,6 +49,7 @@ func New(env config.Env) http.Handler {
 		portfolioService = service.NewPortfolioService(sqlite.NewPortfolioRepository(db))
 		knowledgeService = service.NewKnowledgeService(sqlite.NewKnowledgeRepository(db))
 		workbenchService = workbench.New(requirementService, portfolioService)
+		agentGatewayService = agentgateway.New(bugService, requirementService, workbenchService)
 	}
 
 	if bugService != nil {
@@ -83,6 +91,19 @@ func New(env config.Env) http.Handler {
 		r.Post("/api/workbench/delta/preview", handlers.NotImplemented("workbench.delta.preview"))
 		r.Post("/api/workbench/delta/execute", handlers.NotImplemented("workbench.delta.execute"))
 	}
+	if agentGatewayService != nil {
+		r.Post("/api/agent/sessions", handlers.AgentSessionCreate(agentGatewayService))
+		r.Get("/api/agent/commands", handlers.AgentCommandsList(agentGatewayService))
+		r.Post("/api/agent/sessions/{sessionId}/runs/stream", handlers.AgentRunStream(agentGatewayService))
+		r.Post("/api/agent/sessions/{sessionId}/approvals/{approvalId}/confirm", handlers.AgentApprovalConfirm(agentGatewayService))
+		r.Post("/api/agent/sessions/{sessionId}/approvals/{approvalId}/cancel", handlers.AgentApprovalCancel(agentGatewayService))
+	} else {
+		r.Post("/api/agent/sessions", handlers.NotImplemented("agent.sessions.create"))
+		r.Get("/api/agent/commands", handlers.NotImplemented("agent.commands.list"))
+		r.Post("/api/agent/sessions/{sessionId}/runs/stream", handlers.NotImplemented("agent.runs.stream"))
+		r.Post("/api/agent/sessions/{sessionId}/approvals/{approvalId}/confirm", handlers.NotImplemented("agent.approvals.confirm"))
+		r.Post("/api/agent/sessions/{sessionId}/approvals/{approvalId}/cancel", handlers.NotImplemented("agent.approvals.cancel"))
+	}
 
 	return r
 }
@@ -100,4 +121,18 @@ func cors(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+func timeoutUnless(timeout time.Duration, skip func(*http.Request) bool) func(http.Handler) http.Handler {
+	timeoutMiddleware := middleware.Timeout(timeout)
+	return func(next http.Handler) http.Handler {
+		timed := timeoutMiddleware(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if skip(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			timed.ServeHTTP(w, r)
+		})
+	}
 }

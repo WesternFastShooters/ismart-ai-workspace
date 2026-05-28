@@ -1,5 +1,6 @@
 import { pmoApi } from '../api/pmoApi'
 import type {
+  CreateBugRequest,
   MutationExecuteRequest,
   MutationPreviewRequest,
   PendingApproval,
@@ -11,7 +12,7 @@ export const toolRegistry = {
     return pmoApi.queryBugs(input)
   },
   createBug(payload: PendingApproval['payload']) {
-    return pmoApi.createBug(payload)
+    return pmoApi.createBug(payload as CreateBugRequest)
   },
   revenueSummary(orgName: string) {
     return pmoApi.revenueSummary(orgName)

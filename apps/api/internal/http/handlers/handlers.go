@@ -9,6 +9,7 @@ import (
 	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/domain"
 	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/llm"
 	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/workbench/queryschema"
+	"github.com/go-chi/chi/v5"
 )
 
 type ChatRequest struct {
@@ -41,6 +42,14 @@ type PortfolioService interface {
 
 type KnowledgeService interface {
 	SearchKnowledge(ctx context.Context, query, conversationID string) (domain.KnowledgeSearchResponse, error)
+}
+
+type AgentGatewayService interface {
+	CreateSession() domain.AgentSession
+	Commands() []domain.AgentCommandDescriptor
+	StreamRun(ctx context.Context, sessionID string, request domain.AgentRunSubmitRequest, emit func(domain.AgentRunEvent) error) error
+	ConfirmApproval(ctx context.Context, sessionID, approvalID string) (domain.AgentApprovalActionResponse, error)
+	CancelApproval(sessionID, approvalID string) (domain.AgentApprovalActionResponse, error)
 }
 
 func Health(w http.ResponseWriter, _ *http.Request) {
@@ -298,6 +307,119 @@ func KnowledgeSearch(knowledgeService KnowledgeService) http.HandlerFunc {
 	}
 }
 
+func AgentSessionCreate(gateway AgentGatewayService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&body)
+		}
+		writeJSON(w, http.StatusCreated, gateway.CreateSession())
+	}
+}
+
+func AgentCommandsList(gateway AgentGatewayService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"items": gateway.Commands(),
+		})
+	}
+}
+
+func AgentRunStream(gateway AgentGatewayService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sessionID := strings.TrimSpace(chi.URLParam(r, "sessionId"))
+		if sessionID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "sessionId is required"})
+			return
+		}
+
+		var request domain.AgentRunSubmitRequest
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid request body"})
+			return
+		}
+		if strings.TrimSpace(request.ConversationID) == "" || strings.TrimSpace(request.MessageID) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "conversationId and messageId are required"})
+			return
+		}
+		switch request.Input.Kind {
+		case domain.AgentInputModeNaturalLanguage:
+			if strings.TrimSpace(request.Input.Text) == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "natural-language input text is required"})
+				return
+			}
+		case domain.AgentInputModeCommand:
+			if strings.TrimSpace(request.Input.CommandID) == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "commandId is required"})
+				return
+			}
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unsupported input kind"})
+			return
+		}
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Connection", "keep-alive")
+
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "streaming is unavailable"})
+			return
+		}
+
+		if err := gateway.StreamRun(r.Context(), sessionID, request, func(event domain.AgentRunEvent) error {
+			return writeSSEEvent(w, flusher, event.Type, event)
+		}); err != nil {
+			if !strings.Contains(err.Error(), "context canceled") {
+				_ = writeSSEEvent(w, flusher, "error", domain.AgentRunEvent{
+					Type:      "error",
+					Message:   err.Error(),
+					Retryable: true,
+				})
+				_ = writeSSEEvent(w, flusher, "run_finished", domain.AgentRunEvent{
+					Type:   "run_finished",
+					Status: domain.AgentRunStatusFailed,
+				})
+			}
+		}
+	}
+}
+
+func AgentApprovalConfirm(gateway AgentGatewayService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sessionID := strings.TrimSpace(chi.URLParam(r, "sessionId"))
+		approvalID := strings.TrimSpace(chi.URLParam(r, "approvalId"))
+		if sessionID == "" || approvalID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "sessionId and approvalId are required"})
+			return
+		}
+		result, err := gateway.ConfirmApproval(r.Context(), sessionID, approvalID)
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	}
+}
+
+func AgentApprovalCancel(gateway AgentGatewayService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sessionID := strings.TrimSpace(chi.URLParam(r, "sessionId"))
+		approvalID := strings.TrimSpace(chi.URLParam(r, "approvalId"))
+		if sessionID == "" || approvalID == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "sessionId and approvalId are required"})
+			return
+		}
+		result, err := gateway.CancelApproval(sessionID, approvalID)
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	}
+}
+
 func NotImplemented(feature string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotImplemented, map[string]any{
@@ -337,4 +459,19 @@ func writeWorkbenchQueryError(w http.ResponseWriter, err error) {
 	}
 
 	writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+}
+
+func writeSSEEvent(w http.ResponseWriter, flusher http.Flusher, eventName string, payload any) error {
+	frame, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write([]byte("event: " + eventName + "\n")); err != nil {
+		return err
+	}
+	if _, err := w.Write([]byte("data: " + string(frame) + "\n\n")); err != nil {
+		return err
+	}
+	flusher.Flush()
+	return nil
 }

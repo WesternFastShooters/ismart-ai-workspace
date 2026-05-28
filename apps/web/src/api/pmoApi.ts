@@ -20,7 +20,14 @@ import type {
   RevenueSummaryResponse,
   WorkbenchCatalogResponse,
 } from '@ismart/shared/generated'
-import { apiRequest } from './client'
+import type {
+  AgentApprovalActionResponse,
+  AgentCommandDescriptor,
+  AgentRunEvent,
+  AgentRunSubmitRequest,
+  AgentSession,
+} from '../shared/protocols'
+import { apiRequest, apiStream } from './client'
 
 const withQuery = (path: string, query: Record<string, string | undefined>) => {
   const params = new URLSearchParams()
@@ -88,5 +95,39 @@ export const pmoApi = {
       method: 'POST',
       headers: { 'X-Demo-Actor-Id': actorId },
       body: JSON.stringify(payload),
+    }),
+
+  createAgentSession: () =>
+    apiRequest<AgentSession>('/api/agent/sessions', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  listAgentCommands: () => apiRequest<{ items: AgentCommandDescriptor[] }>('/api/agent/commands'),
+
+  streamAgentRun: (
+    sessionId: string,
+    payload: AgentRunSubmitRequest,
+    onEvent: (event: AgentRunEvent) => void,
+  ) =>
+    apiStream<AgentRunEvent>(
+      `/api/agent/sessions/${sessionId}/runs/stream`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      (_eventName, event) => onEvent(event),
+    ),
+
+  confirmAgentApproval: (sessionId: string, approvalId: string) =>
+    apiRequest<AgentApprovalActionResponse>(`/api/agent/sessions/${sessionId}/approvals/${approvalId}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  cancelAgentApproval: (sessionId: string, approvalId: string) =>
+    apiRequest<AgentApprovalActionResponse>(`/api/agent/sessions/${sessionId}/approvals/${approvalId}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({}),
     }),
 }

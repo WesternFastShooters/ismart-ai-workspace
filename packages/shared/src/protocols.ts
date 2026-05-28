@@ -209,13 +209,181 @@ export interface WorkspaceEvent {
 export interface PendingApproval {
   id: string
   conversationId: ConversationId
-  actionType: 'createBug'
+  actionType: 'createBug' | 'agent_command'
   summary: string
-  payload: {
-    title: string
-    severity: BugEntity['severity']
-    assigneeName: string
+  source?: 'local' | 'gateway'
+  sessionId?: string
+  runId?: string
+  approvalId?: string
+  commandId?: string
+  payload: Record<string, unknown> & {
+    title?: string
+    severity?: BugEntity['severity']
+    assigneeName?: string
   }
+}
+
+export type AgentInputMode = 'natural_language' | 'command'
+export type AgentRunStatus = 'running' | 'awaiting_approval' | 'completed' | 'failed' | 'cancelled'
+export type AgentCommandExecutionMode = 'read' | 'write'
+export type AgentCommandArgumentMode = 'raw_text'
+export type AgentRunEventType =
+  | 'message_token'
+  | 'message_done'
+  | 'plan_started'
+  | 'plan_step_updated'
+  | 'tool_call_started'
+  | 'tool_call_finished'
+  | 'approval_requested'
+  | 'approval_resolved'
+  | 'render_contract_emitted'
+  | 'workspace_patch_emitted'
+  | 'error'
+  | 'run_finished'
+
+export interface AgentSession {
+  id: string
+  createdAt: string
+}
+
+export interface AgentCommandDescriptor {
+  id: string
+  label: string
+  description: string
+  executionMode: AgentCommandExecutionMode
+  argumentMode: AgentCommandArgumentMode
+  requiresApproval: boolean
+}
+
+export interface AgentNaturalLanguageInput {
+  kind: 'natural_language'
+  text: string
+}
+
+export interface AgentCommandInput {
+  kind: 'command'
+  commandId: string
+  rawArgs: string
+}
+
+export type AgentRunInput = AgentNaturalLanguageInput | AgentCommandInput
+
+export interface AgentRunSubmitRequest {
+  conversationId: ConversationId
+  messageId: string
+  input: AgentRunInput
+}
+
+export interface AgentApprovalActionResponse {
+  conversationId: ConversationId
+  sessionId: string
+  approvalId: string
+  resolved: 'confirmed' | 'cancelled'
+  assistantMessage?: string
+  renderContract?: TurnRenderContract
+  workspacePatch?: WorkspacePatch
+}
+
+export interface AgentPlanStartedEvent {
+  type: 'plan_started'
+  runId: string
+  steps: PlanStep[]
+}
+
+export interface AgentPlanStepUpdatedEvent {
+  type: 'plan_step_updated'
+  runId: string
+  step: PlanStep
+}
+
+export interface AgentMessageTokenEvent {
+  type: 'message_token'
+  runId: string
+  token: string
+}
+
+export interface AgentMessageDoneEvent {
+  type: 'message_done'
+  runId: string
+}
+
+export interface AgentToolCallStartedEvent {
+  type: 'tool_call_started'
+  runId: string
+  trace: ToolTrace
+}
+
+export interface AgentToolCallFinishedEvent {
+  type: 'tool_call_finished'
+  runId: string
+  trace: ToolTrace
+}
+
+export interface AgentApprovalRequestedEvent {
+  type: 'approval_requested'
+  runId: string
+  approval: PendingApproval
+}
+
+export interface AgentApprovalResolvedEvent {
+  type: 'approval_resolved'
+  runId: string
+  approvalId: string
+  resolved: 'confirmed' | 'cancelled'
+}
+
+export interface AgentRenderContractEmittedEvent {
+  type: 'render_contract_emitted'
+  runId: string
+  renderContract: TurnRenderContract
+}
+
+export interface AgentWorkspacePatchEmittedEvent {
+  type: 'workspace_patch_emitted'
+  runId: string
+  patch: WorkspacePatch
+}
+
+export interface AgentErrorEvent {
+  type: 'error'
+  runId: string
+  message: string
+  retryable: boolean
+}
+
+export interface AgentRunFinishedEvent {
+  type: 'run_finished'
+  runId: string
+  status: AgentRunStatus
+}
+
+export type AgentRunEvent =
+  | AgentPlanStartedEvent
+  | AgentPlanStepUpdatedEvent
+  | AgentMessageTokenEvent
+  | AgentMessageDoneEvent
+  | AgentToolCallStartedEvent
+  | AgentToolCallFinishedEvent
+  | AgentApprovalRequestedEvent
+  | AgentApprovalResolvedEvent
+  | AgentRenderContractEmittedEvent
+  | AgentWorkspacePatchEmittedEvent
+  | AgentErrorEvent
+  | AgentRunFinishedEvent
+
+export type MockAgentIntentType =
+  | 'show_requirements'
+  | 'show_bugs'
+  | 'create_bug'
+  | 'update_requirement_owner'
+
+export interface MockAgentIntent {
+  type: MockAgentIntentType
+  userMessage: string
+  title?: string
+  commandId?: string
+  rawArgs?: string
+  ownerName?: string
 }
 
 export interface ContextAnchor {

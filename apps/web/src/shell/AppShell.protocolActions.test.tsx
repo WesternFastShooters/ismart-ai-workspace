@@ -87,6 +87,7 @@ const resetStores = () => {
     messagesByConversation: {},
     tracesByConversation: {},
     pendingApprovalByConversation: {},
+    gatewaySessionIdByConversation: {},
   })
   useWorkspaceStore.setState({
     workspacesByConversation: {},

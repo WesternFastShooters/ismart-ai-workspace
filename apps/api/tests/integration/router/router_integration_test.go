@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/WesternFastShooters/ismart-ai-workspace/apps/api/internal/config"
@@ -987,6 +988,291 @@ func TestKnowledgeAndPortfolioRoutesAgainstSQLite(t *testing.T) {
 	}
 }
 
+func TestAgentGatewaySessionCommandsAndRequirementStream(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "agent_gateway_requirements.db")
+	db, err := sqlitestore.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite db: %v", err)
+	}
+	defer db.Close()
+
+	seedRequirementTestDB(t, db)
+	handler := newTestHandler(dbPath)
+
+	sessionID := createAgentSession(t, handler)
+
+	commandsReq := httptest.NewRequest(http.MethodGet, "/api/agent/commands", nil)
+	commandsRec := httptest.NewRecorder()
+	handler.ServeHTTP(commandsRec, commandsReq)
+	if commandsRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for command list, got %d body=%s", commandsRec.Code, commandsRec.Body.String())
+	}
+	if !strings.Contains(commandsRec.Body.String(), "show-requirements") || strings.Contains(commandsRec.Body.String(), "create-requirement") {
+		t.Fatalf("expected phase-one command set only, got %s", commandsRec.Body.String())
+	}
+
+	streamReqBody := []byte(`{
+		"conversationId":"conversation_1",
+		"messageId":"msg_user_1",
+		"input":{"kind":"natural_language","text":"展示需求池"}
+	}`)
+	streamReq := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+sessionID+"/runs/stream", bytes.NewReader(streamReqBody))
+	streamReq.Header.Set("Content-Type", "application/json")
+	streamRec := httptest.NewRecorder()
+	handler.ServeHTTP(streamRec, streamReq)
+	if streamRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for requirement stream, got %d body=%s", streamRec.Code, streamRec.Body.String())
+	}
+
+	events := parseSSEEvents(t, streamRec.Body.String())
+	assertEventOrder(t, events, "message_token", "render_contract_emitted", "run_finished")
+	renderPayload := eventPayloadByName(t, events, "render_contract_emitted")
+	workspace := renderPayload["renderContract"].(map[string]any)["workspace"].(map[string]any)
+	mainWidgets := workspace["widgetsByRegion"].(map[string]any)["main"].([]any)
+	firstWidget := mainWidgets[0].(map[string]any)
+	protocol := firstWidget["protocol"].(map[string]any)
+	slicePayload := protocol["slicePayload"].(map[string]any)
+	rows := slicePayload["data"].(map[string]any)["rows"].([]any)
+	if len(rows) != 2 {
+		t.Fatalf("expected requirement stream to include 2 rows, got %v", rows)
+	}
+	if eventPayloadByName(t, events, "run_finished")["status"] != "completed" {
+		t.Fatalf("expected completed requirement stream, got %v", events)
+	}
+}
+
+func TestAgentGatewayCreateBugApprovalLifecycle(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "agent_gateway_bugs.db")
+	db, err := sqlitestore.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite db: %v", err)
+	}
+	defer db.Close()
+
+	seedBugTestDB(t, db)
+	handler := newTestHandler(dbPath)
+	sessionID := createAgentSession(t, handler)
+
+	streamReqBody := []byte(`{
+		"conversationId":"conversation_1",
+		"messageId":"msg_user_1",
+		"input":{"kind":"command","commandId":"create-bug","rawArgs":"支付链路回归失败"}
+	}`)
+	streamReq := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+sessionID+"/runs/stream", bytes.NewReader(streamReqBody))
+	streamReq.Header.Set("Content-Type", "application/json")
+	streamRec := httptest.NewRecorder()
+	handler.ServeHTTP(streamRec, streamReq)
+	if streamRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for create-bug stream, got %d body=%s", streamRec.Code, streamRec.Body.String())
+	}
+
+	events := parseSSEEvents(t, streamRec.Body.String())
+	approvalPayload := eventPayloadByName(t, events, "approval_requested")
+	approvalID := approvalPayload["approval"].(map[string]any)["id"].(string)
+	if eventPayloadByName(t, events, "run_finished")["status"] != "awaiting_approval" {
+		t.Fatalf("expected awaiting_approval state, got %v", events)
+	}
+
+	duplicateReq := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+sessionID+"/runs/stream", bytes.NewReader(streamReqBody))
+	duplicateReq.Header.Set("Content-Type", "application/json")
+	duplicateRec := httptest.NewRecorder()
+	handler.ServeHTTP(duplicateRec, duplicateReq)
+	duplicateEvents := parseSSEEvents(t, duplicateRec.Body.String())
+	duplicateError := eventPayloadByName(t, duplicateEvents, "error")
+	if !strings.Contains(fmt.Sprint(duplicateError["message"]), "已有待审批写操作") {
+		t.Fatalf("expected duplicate pending-approval guard, got %v", duplicateError)
+	}
+
+	confirmReq := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+sessionID+"/approvals/"+approvalID+"/confirm", bytes.NewReader([]byte(`{}`)))
+	confirmReq.Header.Set("Content-Type", "application/json")
+	confirmRec := httptest.NewRecorder()
+	handler.ServeHTTP(confirmRec, confirmReq)
+	if confirmRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for approval confirm, got %d body=%s", confirmRec.Code, confirmRec.Body.String())
+	}
+
+	var confirmPayload map[string]any
+	if err := json.Unmarshal(confirmRec.Body.Bytes(), &confirmPayload); err != nil {
+		t.Fatalf("decode confirm payload: %v", err)
+	}
+	if confirmPayload["resolved"] != "confirmed" || confirmPayload["renderContract"] == nil {
+		t.Fatalf("expected confirmed response with renderContract, got %v", confirmPayload)
+	}
+
+	verifyReq := httptest.NewRequest(http.MethodGet, "/api/bugs?q=%E6%9C%80%E8%BF%91%E4%B8%A4%E4%B8%AA%E6%9C%88", nil)
+	verifyRec := httptest.NewRecorder()
+	handler.ServeHTTP(verifyRec, verifyReq)
+	if !strings.Contains(verifyRec.Body.String(), "支付链路回归失败") {
+		t.Fatalf("expected persisted bug after confirm, got %s", verifyRec.Body.String())
+	}
+
+	duplicateConfirmReq := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+sessionID+"/approvals/"+approvalID+"/confirm", bytes.NewReader([]byte(`{}`)))
+	duplicateConfirmReq.Header.Set("Content-Type", "application/json")
+	duplicateConfirmRec := httptest.NewRecorder()
+	handler.ServeHTTP(duplicateConfirmRec, duplicateConfirmReq)
+	if duplicateConfirmRec.Code != http.StatusNotFound {
+		t.Fatalf("expected duplicate confirm to be rejected, got %d body=%s", duplicateConfirmRec.Code, duplicateConfirmRec.Body.String())
+	}
+}
+
+func TestAgentGatewayApprovalCancel(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "agent_gateway_cancel.db")
+	db, err := sqlitestore.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite db: %v", err)
+	}
+	defer db.Close()
+
+	seedBugTestDB(t, db)
+	handler := newTestHandler(dbPath)
+	sessionID := createAgentSession(t, handler)
+
+	streamReqBody := []byte(`{
+		"conversationId":"conversation_1",
+		"messageId":"msg_user_1",
+		"input":{"kind":"command","commandId":"create-bug","rawArgs":"取消前的 bug"}
+	}`)
+	streamReq := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+sessionID+"/runs/stream", bytes.NewReader(streamReqBody))
+	streamReq.Header.Set("Content-Type", "application/json")
+	streamRec := httptest.NewRecorder()
+	handler.ServeHTTP(streamRec, streamReq)
+	events := parseSSEEvents(t, streamRec.Body.String())
+	approvalPayload := eventPayloadByName(t, events, "approval_requested")
+	approvalID := approvalPayload["approval"].(map[string]any)["id"].(string)
+
+	cancelReq := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+sessionID+"/approvals/"+approvalID+"/cancel", bytes.NewReader([]byte(`{}`)))
+	cancelReq.Header.Set("Content-Type", "application/json")
+	cancelRec := httptest.NewRecorder()
+	handler.ServeHTTP(cancelRec, cancelReq)
+	if cancelRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for approval cancel, got %d body=%s", cancelRec.Code, cancelRec.Body.String())
+	}
+
+	verifyReq := httptest.NewRequest(http.MethodGet, "/api/bugs?q=%E6%9C%80%E8%BF%91%E4%B8%A4%E4%B8%AA%E6%9C%88", nil)
+	verifyRec := httptest.NewRecorder()
+	handler.ServeHTTP(verifyRec, verifyReq)
+	if strings.Contains(verifyRec.Body.String(), "取消前的 bug") {
+		t.Fatalf("expected cancelled approval not to persist bug, got %s", verifyRec.Body.String())
+	}
+}
+
+func TestAgentGatewayAssignRequirementApprovalLifecycle(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "agent_gateway_requirements_assign.db")
+	db, err := sqlitestore.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite db: %v", err)
+	}
+	defer db.Close()
+
+	seedRequirementTestDB(t, db)
+	handler := newTestHandler(dbPath)
+	sessionID := createAgentSession(t, handler)
+
+	streamReqBody := []byte(`{
+		"conversationId":"conversation_1",
+		"messageId":"msg_user_1",
+		"input":{"kind":"command","commandId":"assign-requirement","rawArgs":"req_root 李四"}
+	}`)
+	streamReq := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+sessionID+"/runs/stream", bytes.NewReader(streamReqBody))
+	streamReq.Header.Set("Content-Type", "application/json")
+	streamRec := httptest.NewRecorder()
+	handler.ServeHTTP(streamRec, streamReq)
+	if streamRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for assign-requirement stream, got %d body=%s", streamRec.Code, streamRec.Body.String())
+	}
+
+	events := parseSSEEvents(t, streamRec.Body.String())
+	approvalPayload := eventPayloadByName(t, events, "approval_requested")
+	approvalID := approvalPayload["approval"].(map[string]any)["id"].(string)
+
+	confirmReq := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+sessionID+"/approvals/"+approvalID+"/confirm", bytes.NewReader([]byte(`{}`)))
+	confirmReq.Header.Set("Content-Type", "application/json")
+	confirmRec := httptest.NewRecorder()
+	handler.ServeHTTP(confirmRec, confirmReq)
+	if confirmRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for assign confirmation, got %d body=%s", confirmRec.Code, confirmRec.Body.String())
+	}
+
+	queryBody := []byte(`{
+		"topic":"requirement",
+		"entity":"requirement",
+		"rendererType":"data-grid/v1",
+		"dataShape":"requirement-records",
+		"mode":"record",
+		"fields":[
+			{"key":"requirement.title"},
+			{"key":"requirement.owner.displayName"}
+		],
+		"sort":[{"field":"requirement.plannedStartDate","direction":"asc"}],
+		"pagination":{"page":1,"pageSize":50}
+	}`)
+	queryReq := httptest.NewRequest(http.MethodPost, "/api/workbench/query", bytes.NewReader(queryBody))
+	queryReq.Header.Set("Content-Type", "application/json")
+	queryRec := httptest.NewRecorder()
+	handler.ServeHTTP(queryRec, queryReq)
+	if queryRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for requirement verification query, got %d body=%s", queryRec.Code, queryRec.Body.String())
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(queryRec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode requirement verify payload: %v", err)
+	}
+	rows := payload["data"].(map[string]any)["rows"].([]any)
+	first := rows[0].(map[string]any)["values"].(map[string]any)
+	if first["requirement.owner.displayName"] != "李四" {
+		t.Fatalf("expected owner refresh to show 李四, got %v", first)
+	}
+}
+
+func TestAgentGatewayRejectsDuplicateApprovalActionAfterCancellation(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "agent_gateway_duplicate_approval.db")
+	db, err := sqlitestore.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite db: %v", err)
+	}
+	defer db.Close()
+
+	seedBugTestDB(t, db)
+	handler := newTestHandler(dbPath)
+	sessionID := createAgentSession(t, handler)
+
+	streamReqBody := []byte(`{
+		"conversationId":"conversation_1",
+		"messageId":"msg_user_1",
+		"input":{"kind":"command","commandId":"create-bug","rawArgs":"重复取消校验 bug"}
+	}`)
+	streamReq := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+sessionID+"/runs/stream", bytes.NewReader(streamReqBody))
+	streamReq.Header.Set("Content-Type", "application/json")
+	streamRec := httptest.NewRecorder()
+	handler.ServeHTTP(streamRec, streamReq)
+	if streamRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for create-bug stream, got %d body=%s", streamRec.Code, streamRec.Body.String())
+	}
+
+	events := parseSSEEvents(t, streamRec.Body.String())
+	approvalPayload := eventPayloadByName(t, events, "approval_requested")
+	approvalID := approvalPayload["approval"].(map[string]any)["id"].(string)
+
+	cancelReq := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+sessionID+"/approvals/"+approvalID+"/cancel", bytes.NewReader([]byte(`{}`)))
+	cancelReq.Header.Set("Content-Type", "application/json")
+	cancelRec := httptest.NewRecorder()
+	handler.ServeHTTP(cancelRec, cancelReq)
+	if cancelRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for first cancel, got %d body=%s", cancelRec.Code, cancelRec.Body.String())
+	}
+
+	duplicateCancelReq := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+sessionID+"/approvals/"+approvalID+"/cancel", bytes.NewReader([]byte(`{}`)))
+	duplicateCancelReq.Header.Set("Content-Type", "application/json")
+	duplicateCancelRec := httptest.NewRecorder()
+	handler.ServeHTTP(duplicateCancelRec, duplicateCancelReq)
+	if duplicateCancelRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for duplicate cancel, got %d body=%s", duplicateCancelRec.Code, duplicateCancelRec.Body.String())
+	}
+	if !strings.Contains(duplicateCancelRec.Body.String(), "not found") {
+		t.Fatalf("expected duplicate cancel error body to mention not found, got %s", duplicateCancelRec.Body.String())
+	}
+}
+
 func seedBugTestDB(t *testing.T, db *sql.DB) {
 	t.Helper()
 
@@ -1014,6 +1300,7 @@ func seedRequirementTestDB(t *testing.T, db *sql.DB) {
 	statements := []string{
 		`INSERT INTO organization (id, code, name) VALUES ('org_wallet', 'WALLET', '钱包科技');`,
 		`INSERT INTO user_account (id, username, email, password_hash, display_name, job_title) VALUES ('u1', 'zhangsan', 'zhangsan@example.com', 'seed-hash', '张三', 'PMO');`,
+		`INSERT INTO user_account (id, username, email, password_hash, display_name, job_title) VALUES ('u2', 'lisi', 'lisi@example.com', 'seed-hash', '李四', 'PMO');`,
 		`INSERT INTO role (id, code, name, scope) VALUES ('role_owner', 'project_owner', '项目负责人', 'project');`,
 		`INSERT INTO pmo_project (id, organization_id, code, name, manager_id, start_date, planned_end_date, status, health_status, budget_amount, is_revenue_related) VALUES ('project_wallet_growth', 'org_wallet', 'WALLET_GROWTH', '钱包增长项目', 'u1', '2026-01-01', '2026-12-31', 'healthy', 'green', 100000, 1);`,
 		`INSERT INTO project_member (id, project_id, user_id, role_id, responsibility, allocation_percent, joined_at) VALUES ('pm_req_owner', 'project_wallet_growth', 'u1', 'role_owner', '项目负责人', 100, '2026-01-01');`,
@@ -1118,6 +1405,94 @@ func buildWorkbenchQueryBody(entity string, dataShape string, fields []string, s
 		"sort":[{"field":"%s","direction":"asc"}],
 		"pagination":{"page":1,"pageSize":50}
 	}`, entity, entity, dataShape, fieldBody, sortField)
+}
+
+func newTestHandler(dbPath string) http.Handler {
+	env := config.Env{
+		Host:            "127.0.0.1",
+		Port:            "3001",
+		DBPath:          dbPath,
+		AgentMode:       "mock",
+		DeepSeekBaseURL: "https://api.deepseek.com",
+		DeepSeekModel:   "deepseek-v4-flash",
+	}
+	return routerpkg.New(env)
+}
+
+func createAgentSession(t *testing.T, handler http.Handler) string {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/api/agent/sessions", bytes.NewReader([]byte(`{}`)))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for agent session create, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode session payload: %v", err)
+	}
+	id, _ := payload["id"].(string)
+	if strings.TrimSpace(id) == "" {
+		t.Fatalf("expected session id, got %v", payload)
+	}
+	return id
+}
+
+func parseSSEEvents(t *testing.T, body string) []map[string]any {
+	t.Helper()
+	chunks := strings.Split(strings.TrimSpace(body), "\n\n")
+	events := make([]map[string]any, 0, len(chunks))
+	for _, chunk := range chunks {
+		if strings.TrimSpace(chunk) == "" {
+			continue
+		}
+		lines := strings.Split(chunk, "\n")
+		name := ""
+		data := ""
+		for _, line := range lines {
+			switch {
+			case strings.HasPrefix(line, "event: "):
+				name = strings.TrimPrefix(line, "event: ")
+			case strings.HasPrefix(line, "data: "):
+				data = strings.TrimPrefix(line, "data: ")
+			}
+		}
+		if name == "" || data == "" {
+			t.Fatalf("invalid sse chunk %q", chunk)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal([]byte(data), &payload); err != nil {
+			t.Fatalf("decode sse payload for %s: %v", name, err)
+		}
+		payload["_event"] = name
+		events = append(events, payload)
+	}
+	return events
+}
+
+func eventPayloadByName(t *testing.T, events []map[string]any, name string) map[string]any {
+	t.Helper()
+	for _, event := range events {
+		if event["_event"] == name {
+			return event
+		}
+	}
+	t.Fatalf("expected event %s in %v", name, events)
+	return nil
+}
+
+func assertEventOrder(t *testing.T, events []map[string]any, names ...string) {
+	t.Helper()
+	index := 0
+	for _, event := range events {
+		if index < len(names) && event["_event"] == names[index] {
+			index += 1
+		}
+	}
+	if index != len(names) {
+		t.Fatalf("expected event order %v, got %v", names, events)
+	}
 }
 
 func TestMain(m *testing.M) {

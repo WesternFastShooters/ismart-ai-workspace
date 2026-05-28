@@ -52,6 +52,10 @@ func (s *RequirementService) GetRequirementRecord(ctx context.Context, requireme
 	return s.repo.GetRequirementRecord(ctx, requirementID)
 }
 
+func (s *RequirementService) ListUsers(ctx context.Context) ([]domain.UserEntity, error) {
+	return s.repo.ListUsers(ctx)
+}
+
 func (s *RequirementService) ResolveWritableActor(ctx context.Context, actorID string) (string, error) {
 	actorID = strings.TrimSpace(actorID)
 	if actorID == "" {

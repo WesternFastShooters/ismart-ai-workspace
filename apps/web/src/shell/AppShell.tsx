@@ -3,11 +3,19 @@ import { message, Flex, Spin } from 'antd'
 import { createConversationSeed, ensureLocalState } from '../db/seed'
 import { conversationRepository } from '../db/repositories'
 import { runOrchestrator } from '../agent/orchestrator'
+import {
+  buildAgentRunInput,
+  createGatewayRunState,
+  normalizeGatewayMode,
+  reduceGatewayRunEvent,
+  shouldUseGateway,
+} from '../agent/gatewayRuntime'
 import { useConversationStore } from '../store/conversationStore'
 import { useWorkspaceStore } from '../store/workspaceStore'
 import { makeId, nowIso } from '../shared/utils'
 import type {
   AppSurface,
+  AgentApprovalActionResponse,
   ChatMessage,
   PersonalWorkbenchId,
   ToolTrace,
@@ -34,6 +42,17 @@ interface AppShellProps {
 }
 
 export const AppShell = ({ routeConversationId, onConversationRouteChange }: AppShellProps) => {
+  const shellEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env ?? {}
+  const shellProcessEnv =
+    typeof process !== 'undefined' && process.env
+      ? (process.env as Record<string, string | undefined>)
+      : {}
+  const gatewayMode = normalizeGatewayMode(
+    shellEnv.VITE_AGENT_GATEWAY_MODE ??
+      shellEnv.UMI_APP_AGENT_GATEWAY_MODE ??
+      shellProcessEnv.VITE_AGENT_GATEWAY_MODE ??
+      shellProcessEnv.UMI_APP_AGENT_GATEWAY_MODE,
+  )
   const bootstrappedRef = useRef(false)
   const [booting, setBooting] = useState(true)
   const [activeSurface, setActiveSurface] = useState<AppSurface>('ai')
@@ -42,12 +61,15 @@ export const AppShell = ({ routeConversationId, onConversationRouteChange }: App
   const messagesByConversation = useConversationStore((state) => state.messagesByConversation)
   const pendingApprovalByConversation = useConversationStore((state) => state.pendingApprovalByConversation)
   const tracesByConversation = useConversationStore((state) => state.tracesByConversation)
+  const gatewaySessionIdByConversation = useConversationStore((state) => state.gatewaySessionIdByConversation)
   const setConversations = useConversationStore((state) => state.setConversations)
   const renameConversation = useConversationStore((state) => state.renameConversation)
   const removeConversation = useConversationStore((state) => state.removeConversation)
   const pushMessage = useConversationStore((state) => state.pushMessage)
+  const upsertMessage = useConversationStore((state) => state.upsertMessage)
   const addTraces = useConversationStore((state) => state.addTraces)
   const setPendingApproval = useConversationStore((state) => state.setPendingApproval)
+  const setGatewaySessionId = useConversationStore((state) => state.setGatewaySessionId)
   const setActiveConversation = useConversationStore((state) => state.setActiveConversation)
   const setMessages = useConversationStore((state) => state.setMessages)
   const workspacesByConversation = useWorkspaceStore((state) => state.workspacesByConversation)
@@ -211,6 +233,11 @@ export const AppShell = ({ routeConversationId, onConversationRouteChange }: App
     await db.messages.put(message)
   }
 
+  const persistUpsertMessage = async (message: ChatMessage) => {
+    upsertMessage(message)
+    await db.messages.put(message)
+  }
+
   const persistTraceBatch = async (conversationId: string, traces: ToolTrace[]) => {
     addTraces(conversationId, traces)
     if (traces.length) {
@@ -253,6 +280,56 @@ export const AppShell = ({ routeConversationId, onConversationRouteChange }: App
           createdAt: nowIso(),
         })),
       )
+    }
+  }
+
+  const ensureGatewaySession = async (conversationId: string) => {
+    const existing = gatewaySessionIdByConversation[conversationId]
+    if (existing) {
+      return existing
+    }
+    const session = await pmoApi.createAgentSession()
+    setGatewaySessionId(conversationId, session.id)
+    return session.id
+  }
+
+  const applyGatewayApprovalResponse = async (
+    conversationId: string,
+    response: AgentApprovalActionResponse,
+  ) => {
+    setPendingApproval(conversationId, null)
+    await db.approvals.where('conversationId').equals(conversationId).delete()
+
+    if (response.renderContract) {
+      if (response.renderContract.activationMode === 'immediate_apply') {
+        await applyRenderContract(response.renderContract)
+        setStage(conversationId, 'workbench_open')
+      } else {
+        const stagedMessageId = makeId('msg')
+        const stagedMessage: ChatMessage = {
+          id: stagedMessageId,
+          conversationId,
+          role: 'assistant',
+          content: response.assistantMessage ?? '已生成新的工作台结果。',
+          createdAt: nowIso(),
+          kind: 'text',
+          renderContract: response.renderContract,
+        }
+        await persistMessage(stagedMessage)
+        stageRender(conversationId, stagedMessageId, response.renderContract)
+        return
+      }
+    }
+
+    if (response.assistantMessage) {
+      await persistMessage({
+        id: makeId('msg'),
+        conversationId,
+        role: 'assistant',
+        content: response.assistantMessage,
+        createdAt: nowIso(),
+        kind: 'text',
+      })
     }
   }
 
@@ -322,6 +399,78 @@ export const AppShell = ({ routeConversationId, onConversationRouteChange }: App
       createdAt: nowIso(),
     }
     await persistMessage(userMessage)
+
+    if (shouldUseGateway(value, gatewayMode)) {
+      const assistantMessageId = makeId('msg')
+      const assistantCreatedAt = nowIso()
+      let streamState = createGatewayRunState(activeConversationId)
+      const baseAssistantMessage: ChatMessage = {
+        id: assistantMessageId,
+        conversationId: activeConversationId,
+        role: 'assistant',
+        content: '',
+        createdAt: assistantCreatedAt,
+        kind: 'text',
+      }
+      await persistMessage(baseAssistantMessage)
+
+      try {
+        const sessionId = await ensureGatewaySession(activeConversationId)
+        const { input } = buildAgentRunInput(value)
+        let appliedTraceCount = 0
+
+        await pmoApi.streamAgentRun(
+          sessionId,
+          {
+            conversationId: activeConversationId,
+            messageId: userMessage.id,
+            input,
+          },
+          async (event) => {
+            streamState = reduceGatewayRunEvent(streamState, event)
+
+            const nextAssistantMessage: ChatMessage = {
+              ...baseAssistantMessage,
+              content: streamState.content,
+              kind: streamState.kind ?? 'text',
+              renderContract: streamState.renderContract,
+            }
+            await persistUpsertMessage(nextAssistantMessage)
+
+            if (streamState.traces.length > appliedTraceCount) {
+              const nextTraces = streamState.traces.slice(appliedTraceCount)
+              appliedTraceCount = streamState.traces.length
+              await persistTraceBatch(activeConversationId, nextTraces)
+            }
+
+            if (event.type === 'approval_requested') {
+              setPendingApproval(activeConversationId, event.approval)
+              await db.approvals.put(event.approval)
+            }
+            if (event.type === 'approval_resolved') {
+              setPendingApproval(activeConversationId, null)
+              await db.approvals.where('conversationId').equals(activeConversationId).delete()
+            }
+            if (event.type === 'render_contract_emitted' && event.renderContract.activationMode === 'manual_play') {
+              stageRender(activeConversationId, assistantMessageId, event.renderContract)
+            }
+            if (event.type === 'render_contract_emitted' && event.renderContract.activationMode === 'immediate_apply') {
+              await applyRenderContract(event.renderContract)
+              setStage(activeConversationId, 'workbench_open')
+            }
+          },
+        )
+      } catch (error) {
+        const errorText = error instanceof Error ? error.message : 'agent gateway 调用失败'
+        await persistUpsertMessage({
+          ...baseAssistantMessage,
+          content: errorText,
+          kind: 'text',
+        })
+        message.error(errorText)
+      }
+      return
+    }
 
     const anchors = await db.anchors.where('conversationId').equals(activeConversationId).sortBy('createdAt')
     const result = await runOrchestrator(value, {
@@ -399,6 +548,48 @@ export const AppShell = ({ routeConversationId, onConversationRouteChange }: App
     await applyRenderContract(message.renderContract)
     clearStagedRender(activeConversationId, messageId)
     setStage(activeConversationId, 'workbench_open')
+  }
+
+  const handleApprovePending = async () => {
+    if (!activeConversationId || !activePendingApproval) {
+      return
+    }
+
+    if (activePendingApproval.source === 'gateway' && activePendingApproval.sessionId && activePendingApproval.approvalId) {
+      try {
+        const response = await pmoApi.confirmAgentApproval(
+          activePendingApproval.sessionId,
+          activePendingApproval.approvalId,
+        )
+        await applyGatewayApprovalResponse(activeConversationId, response)
+      } catch (error) {
+        message.error(error instanceof Error ? error.message : '审批确认失败')
+      }
+      return
+    }
+
+    await handleSubmit('确认执行')
+  }
+
+  const handleCancelPending = async () => {
+    if (!activeConversationId || !activePendingApproval) {
+      return
+    }
+
+    if (activePendingApproval.source === 'gateway' && activePendingApproval.sessionId && activePendingApproval.approvalId) {
+      try {
+        const response = await pmoApi.cancelAgentApproval(
+          activePendingApproval.sessionId,
+          activePendingApproval.approvalId,
+        )
+        await applyGatewayApprovalResponse(activeConversationId, response)
+      } catch (error) {
+        message.error(error instanceof Error ? error.message : '审批取消失败')
+      }
+      return
+    }
+
+    await handleSubmit('取消')
   }
 
   const handleCreateConversation = async () => {
@@ -608,8 +799,8 @@ export const AppShell = ({ routeConversationId, onConversationRouteChange }: App
                     promptItems={promptItems}
                     shellStage={ui.stage}
                     onSubmit={handleSubmit}
-                    onApprove={() => handleSubmit('确认执行')}
-                    onCancelApproval={() => handleSubmit('取消')}
+                    onApprove={() => void handleApprovePending()}
+                    onCancelApproval={() => void handleCancelPending()}
                     onPlayRender={handlePlayRender}
                   />
                 </div>
